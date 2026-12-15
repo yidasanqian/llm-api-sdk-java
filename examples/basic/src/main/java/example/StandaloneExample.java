@@ -56,7 +56,9 @@ public final class StandaloneExample {
                 SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, 70,
                 SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO, 42,
                 SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO, 77,
-                SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 46));
+                SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 46,
+                SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO, 26,
+                SeedanceVideoPricingStrategy.FOUR_K_WITH_VIDEO, 16));
         var context = new PricingContext(Instant.parse("2026-11-16T00:00:00Z"), ZoneOffset.UTC,
                 Map.of(SeedanceVideoPricingStrategy.HAS_VIDEO_INPUT, "false"));
         return new SeedanceVideoPricingStrategy().calculate(new PricingRequest(usage, prices, context));
