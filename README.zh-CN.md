@@ -147,7 +147,7 @@ var cost = new TokenPricingStrategy().calculate(new PricingRequest(usage, prices
 
 以上费率仅用于示例。缓存用量为正时，也必须提供明确费率。缺失 usage 不等于零用量；应计费用量为正但缺少费率时，计算会失败，不会静默按零计费。缓存写入按 5 分钟、1 小时和剩余用量拆分，避免重复收费。上下文档位根据上游用量基数选择整套费率，不采用累进分段计价。成本和售价分别调用计算器。金额结果保留计算精度，汇率、折扣和结算舍入由宿主处理。
 
-`Protocol.SEEDANCE_VIDEO` 内置“仅成功任务”的 usage 解码和四档每百万输出 Token 计价。费率与 `has_video_input` 由调用方提供；任务轮询、持久化、幂等和结算仍由宿主负责。详见 [Seedance 视频任务](docs/seedance-video.md)。
+`Protocol.SEEDANCE_VIDEO` 内置“仅成功任务”的 usage 解码和六档每百万输出 Token 计价。费率与 `has_video_input` 由调用方提供；任务轮询、持久化、幂等和结算仍由宿主负责。详见 [Seedance 视频任务](docs/seedance-video.md)。
 
 `ProtocolAdapter`、`UsageDecoder`、流式 usage 解码器和 `PricingStrategy` 都是公开扩展接口。协议标识和计量项名称允许扩展。[扩展指南](docs/extensions.md)介绍了社区协议转换器、峰谷计价和自定义视频计量。
 

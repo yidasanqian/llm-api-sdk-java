@@ -26,13 +26,18 @@ class SeedanceVideoPricingStrategyTest {
             SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, 70,
             SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO, 42,
             SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO, 77,
-            SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 46));
+            SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 46,
+            SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO, 26,
+            SeedanceVideoPricingStrategy.FOUR_K_WITH_VIDEO, 16));
 
-    @Test void selectsTheFourTiersFromFinalResolutionAndVideoInput() {
+    @Test void selectsTheSixTiersFromFinalResolutionAndVideoInput() {
         assertTier("480p", false, 70, SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO);
         assertTier("720p", true, 42, SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO);
         assertTier("1080p", false, 77, SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO);
         assertTier("1080p", true, 46, SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO);
+        assertTier("4k", false, 26, SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO);
+        assertTier("4K", true, 16, SeedanceVideoPricingStrategy.FOUR_K_WITH_VIDEO);
+        assertTier("2160p", false, 26, SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO);
     }
 
     @Test void chargesOnlyAuthoritativeOutputTokensAndKeepsResolutionForAudit() {
@@ -63,7 +68,7 @@ class SeedanceVideoPricingStrategyTest {
     }
 
     @Test void unsupportedResolutionOrIncompleteRateCardFails() {
-        assertThrows(PricingException.class, () -> strategy.calculate(request(usage(1, "4k"), false)));
+        assertThrows(PricingException.class, () -> strategy.calculate(request(usage(1, "8k"), false)));
 
         PriceSpec incomplete = new PriceSpec(CNY, Map.of(
                 SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, UnitPrice.perMillionTokens(BigDecimal.ONE)));
@@ -75,25 +80,37 @@ class SeedanceVideoPricingStrategyTest {
                 SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, UnitPrice.perUnit(BigDecimal.ONE, "token"),
                 SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO, UnitPrice.perUnit(BigDecimal.ONE, "token"),
                 SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO, UnitPrice.perUnit(BigDecimal.ONE, "token"),
-                SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, UnitPrice.perUnit(BigDecimal.ONE, "token")));
+                SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, UnitPrice.perUnit(BigDecimal.ONE, "token"),
+                SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO, UnitPrice.perUnit(BigDecimal.ONE, "token"),
+                SeedanceVideoPricingStrategy.FOUR_K_WITH_VIDEO, UnitPrice.perUnit(BigDecimal.ONE, "token")));
         assertThrows(PricingException.class, () -> strategy.calculate(new PricingRequest(validRequest.usage(),
                 wrongUnit, validRequest.context())));
     }
 
-    @Test void rateCardRequiresExactlyFourExplicitNonNegativePrices() {
-        assertEquals(4, prices.rates().size());
+    @Test void rateCardRequiresExactlySixExplicitNonNegativePrices() {
+        assertEquals(6, prices.rates().size());
         assertThrows(IllegalArgumentException.class, () -> SeedanceVideoPricingStrategy.priceSpec(CNY, Map.of(
                 SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, 1)));
         assertThrows(IllegalArgumentException.class, () -> SeedanceVideoPricingStrategy.priceSpec(CNY, Map.of(
                 SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, -1,
                 SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO, 1,
                 SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO, 1,
-                SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 1)));
+                SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 1,
+                SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO, 1,
+                SeedanceVideoPricingStrategy.FOUR_K_WITH_VIDEO, 1)));
         assertThrows(IllegalArgumentException.class, () -> SeedanceVideoPricingStrategy.priceSpec(CNY, Map.of(
                 SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, 1,
                 SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO, 1,
                 SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO, 1,
                 SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 1,
+                SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO, 1)));
+        assertThrows(IllegalArgumentException.class, () -> SeedanceVideoPricingStrategy.priceSpec(CNY, Map.of(
+                SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, 1,
+                SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO, 1,
+                SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO, 1,
+                SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 1,
+                SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO, 1,
+                SeedanceVideoPricingStrategy.FOUR_K_WITH_VIDEO, 1,
                 "extra", 1)));
     }
 

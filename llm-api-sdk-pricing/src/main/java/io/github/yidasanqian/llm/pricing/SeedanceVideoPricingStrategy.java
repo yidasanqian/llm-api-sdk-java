@@ -16,7 +16,7 @@ import static io.github.yidasanqian.llm.usage.UsageDimensions.TOKEN_UNIT;
 import static io.github.yidasanqian.llm.usage.UsageDimensions.TOTAL_TOKENS;
 
 /**
- * Prices successful Seedance video output tokens from four caller-supplied rates.
+ * Prices successful Seedance video output tokens from six caller-supplied rates.
  * Currency conversion and settlement rounding remain host responsibilities.
  */
 public final class SeedanceVideoPricingStrategy implements PricingStrategy {
@@ -24,18 +24,20 @@ public final class SeedanceVideoPricingStrategy implements PricingStrategy {
     public static final String STANDARD_WITH_VIDEO = "standardWithVideo";
     public static final String FULL_HD_WITHOUT_VIDEO = "fullHdWithoutVideo";
     public static final String FULL_HD_WITH_VIDEO = "fullHdWithVideo";
+    public static final String FOUR_K_WITHOUT_VIDEO = "fourKWithoutVideo";
+    public static final String FOUR_K_WITH_VIDEO = "fourKWithVideo";
     public static final String HAS_VIDEO_INPUT = "has_video_input";
 
     private static final String RESOLUTION = "resolution";
     private static final BigDecimal MILLION = BigDecimal.valueOf(1_000_000);
     private static final List<String> PRICE_KEYS = List.of(STANDARD_WITHOUT_VIDEO, STANDARD_WITH_VIDEO,
-            FULL_HD_WITHOUT_VIDEO, FULL_HD_WITH_VIDEO);
+            FULL_HD_WITHOUT_VIDEO, FULL_HD_WITH_VIDEO, FOUR_K_WITHOUT_VIDEO, FOUR_K_WITH_VIDEO);
     private static final Set<String> ALLOWED_METERS = Set.of(OUTPUT_TOKENS, TOTAL_TOKENS);
 
-    /** Builds an explicit per-million-output-token rate card from the four required prices. */
+    /** Builds an explicit per-million-output-token rate card from the six required prices. */
     public static PriceSpec priceSpec(Currency currency, Map<String, ? extends Number> prices) {
         if (prices == null || prices.size() != PRICE_KEYS.size() || !prices.keySet().containsAll(PRICE_KEYS)) {
-            throw new IllegalArgumentException("Seedance video pricing requires exactly four prices");
+            throw new IllegalArgumentException("Seedance video pricing requires exactly six prices");
         }
         Map<String, UnitPrice> rates = new LinkedHashMap<>();
         for (String key : PRICE_KEYS) {
@@ -91,6 +93,7 @@ public final class SeedanceVideoPricingStrategy implements PricingStrategy {
         String tier = switch (resolution) {
             case "480p", "720p" -> "standard";
             case "1080p" -> "fullHd";
+            case "4k", "4K", "2160p" -> "fourK";
             default -> throw new PricingException("Unsupported Seedance video resolution: " + resolution);
         };
         return tier + (hasVideoInput ? "WithVideo" : "WithoutVideo");

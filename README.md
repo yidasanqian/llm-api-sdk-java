@@ -147,7 +147,7 @@ var cost = new TokenPricingStrategy().calculate(new PricingRequest(usage, prices
 
 Rates above are illustrative. Add explicit rates for positive cache meters. Missing usage is not zero; absent rates for positive billable meters fail rather than silently charging zero. Cache writes split into 5m/1h/remaining quantities without double-counting. Context tiers select a complete rate card using the upstream tier basis; they are not progressive brackets. Cost and sale are independent calculator invocations. Monetary results preserve calculation precision; the host applies FX, discounts and settlement rounding.
 
-`Protocol.SEEDANCE_VIDEO` includes succeeded-only task usage decoding and four-tier per-million output-token pricing. Rates and `has_video_input` are caller-supplied; task polling, persistence, idempotency and settlement remain host-owned. See [Seedance video tasks](docs/seedance-video.md).
+`Protocol.SEEDANCE_VIDEO` includes succeeded-only task usage decoding and six-tier per-million output-token pricing. Rates and `has_video_input` are caller-supplied; task polling, persistence, idempotency and settlement remain host-owned. See [Seedance video tasks](docs/seedance-video.md).
 
 `ProtocolAdapter`, `UsageDecoder`, streaming usage decoders and `PricingStrategy` are public extension points. Protocol IDs and measurement names are open. [Extension guide](docs/extensions.md) describes community adapters, time-of-use pricing and custom video measurements.
 

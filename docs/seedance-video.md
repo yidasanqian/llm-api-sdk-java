@@ -50,7 +50,7 @@ If `succeeded` is present but `completion_tokens` or the final resolution is mis
 
 ## Pricing
 
-Seedance video billing uses the output-token meter and four caller-supplied rates in the model currency:
+Seedance video billing uses the output-token meter and six caller-supplied rates in the model currency:
 
 | Final resolution | Video input | Rate key |
 | --- | --- | --- |
@@ -58,6 +58,8 @@ Seedance video billing uses the output-token meter and four caller-supplied rate
 | `480p` or `720p` | Yes | `standardWithVideo` |
 | `1080p` | No | `fullHdWithoutVideo` |
 | `1080p` | Yes | `fullHdWithVideo` |
+| `4k`, `4K` or `2160p` | No | `fourKWithoutVideo` |
+| `4k`, `4K` or `2160p` | Yes | `fourKWithVideo` |
 
 Each rate is an amount per 1,000,000 output tokens:
 
@@ -72,7 +74,9 @@ var prices = SeedanceVideoPricingStrategy.priceSpec(Currency.getInstance("CNY"),
     SeedanceVideoPricingStrategy.STANDARD_WITHOUT_VIDEO, 70,
     SeedanceVideoPricingStrategy.STANDARD_WITH_VIDEO, 42,
     SeedanceVideoPricingStrategy.FULL_HD_WITHOUT_VIDEO, 77,
-    SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 46));
+    SeedanceVideoPricingStrategy.FULL_HD_WITH_VIDEO, 46,
+    SeedanceVideoPricingStrategy.FOUR_K_WITHOUT_VIDEO, 26,
+    SeedanceVideoPricingStrategy.FOUR_K_WITH_VIDEO, 16));
 
 var context = new PricingContext(taskCreatedAt, ZoneId.of("Asia/Shanghai"),
     Map.of(SeedanceVideoPricingStrategy.HAS_VIDEO_INPUT, "false"));
@@ -80,6 +84,6 @@ var cost = new SeedanceVideoPricingStrategy()
     .calculate(new PricingRequest(usage, prices, context));
 ```
 
-The four prices above are illustrative fixture values, not an SDK-maintained price catalog. The host must snapshot the rates, currency and video-input flag when creating the task, then preserve them until settlement. The strategy rejects estimated usage, incomplete or non-per-million rate cards, unsupported resolutions and a missing or non-boolean `has_video_input`.
+The six prices above are illustrative fixture values, not an SDK-maintained price catalog. The host must snapshot the rates, currency and video-input flag when creating the task, then preserve them until settlement. The strategy rejects estimated usage, incomplete or non-per-million rate cards, unsupported resolutions and a missing or non-boolean `has_video_input`.
 
 The SDK does not create task tables, poll upstream, project query results, calculate quotas, write request logs or guarantee single settlement. Those are host policies described by the task lifecycle above.
