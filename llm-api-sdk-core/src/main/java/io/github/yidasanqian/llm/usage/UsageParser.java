@@ -75,12 +75,24 @@ public class UsageParser {
                 snapshot.set("cache_creation", retainedCache);
             } else snapshot.putNull("cache_creation");
         }
+        JsonNode tools = incoming.path("server_tool_use");
+        if (tools.isNull()) snapshot.putNull("server_tool_use");
+        else if (tools.has("web_search_requests")) {
+            copyCounter(snapshot.putObject("server_tool_use"), tools, "web_search_requests");
+        }
         if (incoming.has("iterations")) {
             ObjectNode totals = mapper.createObjectNode();
-            Long input = iterationTotal(incoming.path("iterations"), "input_tokens");
-            Long output = iterationTotal(incoming.path("iterations"), "output_tokens");
-            if (input != null) totals.put("input_tokens", input.longValue());
-            if (output != null) totals.put("output_tokens", output.longValue());
+            JsonNode iterations = incoming.path("iterations");
+            for (String field : new String[]{"input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"}) {
+                Long value = iterationTotal(iterations, field);
+                if (value != null) totals.put(field, value.longValue());
+            }
+            ObjectNode cacheTotals = mapper.createObjectNode();
+            for (String field : new String[]{"ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"}) {
+                Long value = iterationTotal(iterations, "/cache_creation/" + field);
+                if (value != null) cacheTotals.put(field, value.longValue());
+            }
+            if (!cacheTotals.isEmpty()) totals.set("cache_creation", cacheTotals);
             snapshot.set("iterations", mapper.createArrayNode().add(totals));
         }
         return snapshot;
@@ -102,8 +114,11 @@ public class UsageParser {
         if (Protocol.OPENAI_IMAGES.equals(protocol)) return openAiImages(root);
         Map<String, UsageMeasurement> values = new LinkedHashMap<>();
         if (Protocol.OPENAI_CHAT.equals(protocol)) openAi(root.get("usage"), values, true);
-        else if (Protocol.OPENAI_RESPONSES.equals(protocol)) openAi(root.has("response") ? root.path("response").get("usage") : root.get("usage"), values, false);
-        else if (Protocol.ANTHROPIC_MESSAGES.equals(protocol)) anthropic(root.get("usage"), values);
+        else if (Protocol.OPENAI_RESPONSES.equals(protocol)) {
+            JsonNode response = root.has("response") ? root.path("response") : root;
+            openAi(response.get("usage"), values, false);
+            addWebSearchRequests(values, number(response.path("tool_usage").path("web_search"), "num_requests"));
+        } else if (Protocol.ANTHROPIC_MESSAGES.equals(protocol)) anthropic(root.get("usage"), values);
         else if (Protocol.GEMINI.equals(protocol)) gemini(root.get("usageMetadata"), values);
         else if (Protocol.SEEDANCE_VIDEO.equals(protocol)) seedanceVideo(root, values);
         else if (Protocol.EMBEDDINGS.equals(protocol)) inputOnly(root.get("usage"), values);
@@ -115,11 +130,19 @@ public class UsageParser {
         if (!present(usage)) return;
         Long raw = chat ? first(number(usage, "prompt_tokens"), number(usage, "input_tokens")) : number(usage, "input_tokens");
         Long output = chat ? first(number(usage, "completion_tokens"), number(usage, "output_tokens")) : number(usage, "output_tokens");
-        Long read = number(usage.get("input_tokens_details"), "cached_tokens");
-        Long write = number(usage.get("input_tokens_details"), "cache_write_tokens");
+        JsonNode inputDetails = usage.path("input_tokens_details");
+        Long read = number(inputDetails, "cached_tokens");
+        Long write = number(inputDetails, "cache_write_tokens");
         if (chat) {
             read = first(number(usage.get("prompt_tokens_details"), "cached_tokens"), read);
             write = first(number(usage.get("prompt_tokens_details"), "cache_write_tokens"), write);
+        } else {
+            JsonNode writeDetails = inputDetails.path("cache_write_tokens_details");
+            Long thirtyMinutes = number(writeDetails, "ttl_30m_tokens");
+            Long twelveHours = number(writeDetails, "ttl_12h_tokens");
+            add(values, CACHE_WRITE_30M_TOKENS, thirtyMinutes);
+            add(values, CACHE_WRITE_12H_TOKENS, twelveHours);
+            if (write == null) write = sum(thirtyMinutes, twelveHours);
         }
         add(values, RAW_INPUT_TOKENS, raw);
         add(values, INPUT_TOKENS, raw == null ? null : Math.max(Math.max(raw - zero(read), 0) - zero(write), 0));
@@ -170,10 +193,10 @@ public class UsageParser {
         if (!present(usage)) return;
         Long input = iterations(usage, "input_tokens");
         Long output = iterations(usage, "output_tokens");
-        Long five = number(usage.path("cache_creation"), "ephemeral_5m_input_tokens");
-        Long hour = number(usage.path("cache_creation"), "ephemeral_1h_input_tokens");
-        Long write = first(number(usage, "cache_creation_input_tokens"), sum(five, hour));
-        Long read = number(usage, "cache_read_input_tokens");
+        Long five = iterations(usage, "/cache_creation/ephemeral_5m_input_tokens");
+        Long hour = iterations(usage, "/cache_creation/ephemeral_1h_input_tokens");
+        Long write = first(iterations(usage, "cache_creation_input_tokens"), sum(five, hour));
+        Long read = iterations(usage, "cache_read_input_tokens");
         add(values, RAW_INPUT_TOKENS, input);
         add(values, INPUT_TOKENS, input);
         add(values, OUTPUT_TOKENS, output);
@@ -181,6 +204,7 @@ public class UsageParser {
         add(values, CACHE_WRITE_TOKENS, write);
         add(values, CACHE_WRITE_5M_TOKENS, five);
         add(values, CACHE_WRITE_1H_TOKENS, hour);
+        addWebSearchRequests(values, number(usage.path("server_tool_use"), "web_search_requests"));
         add(values, TIER_BASIS_TOKENS, sum(input, write, read));
         // A partial input-only stream snapshot must not manufacture a final total.
         if (input != null && output != null) add(values, TOTAL_TOKENS, sum(input, output, write, read));
@@ -188,14 +212,16 @@ public class UsageParser {
 
     private void gemini(JsonNode usage, Map<String, UsageMeasurement> values) {
         if (!present(usage)) return;
-        Long raw = number(usage, "promptTokenCount");
+        Long prompt = number(usage, "promptTokenCount");
+        Long raw = prompt == null ? null : Math.addExact(prompt, zero(number(usage, "toolUsePromptTokenCount")));
         Long cache = number(usage, "cachedContentTokenCount");
         add(values, RAW_INPUT_TOKENS, raw);
         add(values, INPUT_TOKENS, raw == null ? null : Math.max(raw - zero(cache), 0));
         add(values, OUTPUT_TOKENS, sum(number(usage, "candidatesTokenCount"), number(usage, "thoughtsTokenCount")));
         add(values, TOTAL_TOKENS, number(usage, "totalTokenCount"));
         add(values, CACHE_READ_TOKENS, cache);
-        add(values, TIER_BASIS_TOKENS, raw);
+        // Gemini lists context tiers by prompt length, separately from tool-use prompt tokens.
+        add(values, TIER_BASIS_TOKENS, prompt);
     }
 
     private void seedanceVideo(JsonNode root, Map<String, UsageMeasurement> values) {
@@ -245,21 +271,25 @@ public class UsageParser {
 
     private Long iterations(JsonNode usage, String field) {
         Long result = iterationTotal(usage.path("iterations"), field);
-        return result == null ? number(usage, field) : result;
+        return result == null ? usageCounter(usage, field) : result;
     }
     private static Long iterationTotal(JsonNode iterations, String field) {
         Long result = null;
         for (JsonNode iteration : iterations) {
-            Long value = number(iteration, field);
+            Long value = usageCounter(iteration, field);
             if (value != null) result = result == null ? value : Math.addExact(result, value);
         }
         return result;
     }
+    private static Long usageCounter(JsonNode usage, String field) {
+        return field.startsWith("/") ? counterValue(usage.at(field), field) : number(usage, field);
+    }
     private static boolean present(JsonNode node) { return node != null && node.isObject() && !node.isEmpty(); }
     private static Long number(JsonNode node, String field) {
-        if (node == null) return null;
-        JsonNode value = node.get(field);
-        if (value == null || value.isNull()) return null;
+        return node == null ? null : counterValue(node.get(field), field);
+    }
+    private static Long counterValue(JsonNode value, String field) {
+        if (value == null || value.isNull() || value.isMissingNode()) return null;
         if (!value.isIntegralNumber() || !value.canConvertToLong() || value.asLong() < 0) {
             throw new IllegalArgumentException("Usage counter must be a non-negative integer: " + field);
         }
@@ -267,6 +297,11 @@ public class UsageParser {
     }
     private static void add(Map<String, UsageMeasurement> values, String dimension, Long value) {
         if (value != null) values.put(dimension, UsageMeasurement.tokens(value));
+    }
+    private static void addWebSearchRequests(Map<String, UsageMeasurement> values, Long requests) {
+        if (requests != null) {
+            values.put(WEB_SEARCH_REQUESTS, new UsageMeasurement(BigDecimal.valueOf(requests), REQUEST_UNIT));
+        }
     }
     private static Long first(Long first, Long second) { return first != null ? first : second; }
     private static long zero(Long value) { return value == null ? 0 : value; }

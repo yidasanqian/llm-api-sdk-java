@@ -110,6 +110,43 @@ class UsageAccumulatorTest {
         assertEquals(7L, usage.token(OUTPUT_TOKENS));
         assertEquals(166L, usage.token(TOTAL_TOKENS));
     }
+    @Test void anthropicConfirmsLatestCumulativeSearchUsage() {
+        UsageAccumulator state = new UsageAccumulator(new UsageContext(Protocol.ANTHROPIC_MESSAGES));
+        accept(state, """
+            {"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":0}}}
+            """);
+        accept(state, """
+            {"type":"message_delta","usage":{"output_tokens":1,"server_tool_use":{"web_search_requests":1}}}
+            """);
+        accept(state, """
+            {"type":"message_delta","usage":{"output_tokens":2,"server_tool_use":{"web_search_requests":2}}}
+            """);
+        var search = state.confirmedUsage().orElseThrow().measurements().get(WEB_SEARCH_REQUESTS);
+        assertEquals(2L, search.quantity().longValueExact());
+        assertEquals(REQUEST_UNIT, search.unit());
+    }
+    @Test void anthropicCompactionIterationCountersSurviveStreamSnapshots() {
+        UsageAccumulator state = new UsageAccumulator(new UsageContext(Protocol.ANTHROPIC_MESSAGES));
+        accept(state, """
+            {"type":"message_start","message":{"usage":{"iterations":[
+              {"type":"compaction","input_tokens":100,"output_tokens":20,"cache_creation_input_tokens":40,"cache_read_input_tokens":30,
+               "cache_creation":{"ephemeral_5m_input_tokens":25,"ephemeral_1h_input_tokens":15}},
+              {"type":"message","input_tokens":10,"output_tokens":0,"cache_creation_input_tokens":5,"cache_read_input_tokens":4,
+               "cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3}}]}}}
+            """);
+        accept(state, """
+            {"type":"message_delta","usage":{"output_tokens":3,"server_tool_use":{"web_search_requests":3},"iterations":[
+              {"type":"compaction","input_tokens":100,"output_tokens":20,"cache_creation_input_tokens":40,"cache_read_input_tokens":30,
+               "cache_creation":{"ephemeral_5m_input_tokens":25,"ephemeral_1h_input_tokens":15}},
+              {"type":"message","input_tokens":10,"output_tokens":3,"cache_creation_input_tokens":5,"cache_read_input_tokens":4,
+               "cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3}}]}}
+            """);
+        Usage usage = state.confirmedUsage().orElseThrow();
+        assertEquals(23L, usage.token(OUTPUT_TOKENS));
+        assertEquals(45L, usage.token(CACHE_WRITE_TOKENS));
+        assertEquals(34L, usage.token(CACHE_READ_TOKENS));
+        assertEquals(3L, usage.measurements().get(WEB_SEARCH_REQUESTS).quantity().longValueExact());
+    }
     @Test void geminiRequiresTerminalBeforeConfirmingCumulativeUsage() {
         UsageAccumulator state = new UsageAccumulator(new UsageContext(Protocol.GEMINI));
         accept(state, "{\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":2}}");

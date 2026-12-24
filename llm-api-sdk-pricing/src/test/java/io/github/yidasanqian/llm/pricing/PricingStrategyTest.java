@@ -35,6 +35,26 @@ class PricingStrategyTest {
         assertEquals(new BigDecimal("20"), unknownTtl.usage().quantity());
         assertEquals(UsageSource.UPSTREAM, result.usageSource());
     }
+    @Test void pricesOpenAiCacheLifetimesAndBillableWebSearchCallsSeparately() {
+        Usage usage = new UsageParser().parse("""
+            {"response":{"usage":{"input_tokens":12000,"output_tokens":0,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000,"cache_write_tokens_details":{"ttl_30m_tokens":3000,"ttl_12h_tokens":4000}}},"tool_usage":{"web_search":{"num_requests":2}}}}
+            """, new UsageContext(Protocol.OPENAI_RESPONSES)).orElseThrow();
+        CostBreakdown result = tokens.calculate(request(usage, Map.of(
+                INPUT_TOKENS, perMillion("1"), OUTPUT_TOKENS, perMillion("1"),
+                CACHE_READ_TOKENS, perMillion("0.1"), CACHE_WRITE_30M_TOKENS, perMillion("1.25"),
+                CACHE_WRITE_12H_TOKENS, perMillion("2.5"),
+                WEB_SEARCH_REQUESTS, UnitPrice.perUnit(new BigDecimal("0.01"), REQUEST_UNIT))));
+        assertEquals(0, new BigDecimal("0.03515").compareTo(result.total()));
+        assertEquals(6, result.lines().size());
+    }
+    @Test void pricesGeminiToolPromptAndThinkingTokensAtInputAndOutputRates() {
+        Usage usage = new UsageParser().parse("""
+            {"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":40,"toolUsePromptTokenCount":5,"candidatesTokenCount":7,"thoughtsTokenCount":11,"totalTokenCount":123}}
+            """, new UsageContext(Protocol.GEMINI)).orElseThrow();
+        CostBreakdown result = tokens.calculate(request(usage, Map.of(
+                INPUT_TOKENS, perMillion("2"), CACHE_READ_TOKENS, perMillion("0.2"), OUTPUT_TOKENS, perMillion("12"))));
+        assertEquals(0, new BigDecimal("0.000354").compareTo(result.total()));
+    }
     @Test void contextTierIsNonProgressiveAndSelectsByRawInputIncludingCache() {
         PriceSpec prices = new PriceSpec(USD, Map.of(), List.of(
                 new PriceTier("short", 0, 272001L, Map.of(INPUT_TOKENS, perMillion("1"), OUTPUT_TOKENS, perMillion("2"))),

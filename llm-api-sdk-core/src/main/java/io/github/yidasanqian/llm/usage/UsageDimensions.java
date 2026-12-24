@@ -13,8 +13,11 @@ public final class UsageDimensions {
     public static final String CACHE_WRITE_TOKENS = "cache_write_tokens";
     public static final String CACHE_WRITE_5M_TOKENS = "cache_write_5m_tokens";
     public static final String CACHE_WRITE_1H_TOKENS = "cache_write_1h_tokens";
+    public static final String CACHE_WRITE_30M_TOKENS = "cache_write_30m_tokens";
+    public static final String CACHE_WRITE_12H_TOKENS = "cache_write_12h_tokens";
     public static final String TIER_BASIS_TOKENS = "tier_basis_tokens";
     public static final String REQUESTS = "requests";
+    public static final String WEB_SEARCH_REQUESTS = "web_search_requests";
     public static final String TOKEN_UNIT = "token";
     public static final String REQUEST_UNIT = "request";
     private UsageDimensions() { }

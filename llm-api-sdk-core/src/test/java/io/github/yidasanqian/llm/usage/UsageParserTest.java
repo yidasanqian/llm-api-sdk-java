@@ -2,6 +2,7 @@ package io.github.yidasanqian.llm.usage;
 
 import io.github.yidasanqian.llm.protocol.Protocol;
 import org.junit.jupiter.api.Test;
+import java.math.BigDecimal;
 import static io.github.yidasanqian.llm.usage.UsageDimensions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,6 +44,54 @@ class UsageParserTest {
             """, Protocol.GEMINI);
         assertEquals(60L, usage.token(INPUT_TOKENS));
         assertEquals(30L, usage.token(OUTPUT_TOKENS));
+    }
+    @Test void geminiBillsToolPromptsAndUsesPromptLengthForTiers() {
+        Usage usage = parse("""
+            {"usageMetadata":{"promptTokenCount":200000,"toolUsePromptTokenCount":1,"cachedContentTokenCount":10,"candidatesTokenCount":3,"thoughtsTokenCount":2,"totalTokenCount":200006}}
+            """, Protocol.GEMINI);
+        assertEquals(200001L, usage.token(RAW_INPUT_TOKENS));
+        assertEquals(199991L, usage.token(INPUT_TOKENS));
+        assertEquals(200000L, usage.token(TIER_BASIS_TOKENS));
+        assertEquals(10L, usage.token(CACHE_READ_TOKENS));
+        assertEquals(5L, usage.token(OUTPUT_TOKENS));
+    }
+    @Test void openAiResponsesSeparatesCacheWriteLifetimesAndSearchRequests() {
+        Usage usage = parse("""
+            {"response":{"usage":{"input_tokens":12000,"output_tokens":0,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000,"cache_write_tokens_details":{"ttl_30m_tokens":3000,"ttl_12h_tokens":4000}}},"tool_usage":{"web_search":{"num_requests":2}}}}
+            """, Protocol.OPENAI_RESPONSES);
+        assertEquals(1000L, usage.token(INPUT_TOKENS));
+        assertEquals(12000L, usage.token(TIER_BASIS_TOKENS));
+        assertEquals(3000L, usage.token(CACHE_WRITE_30M_TOKENS));
+        assertEquals(4000L, usage.token(CACHE_WRITE_12H_TOKENS));
+        assertEquals(new UsageMeasurement(BigDecimal.valueOf(2), REQUEST_UNIT),
+                usage.measurements().get(WEB_SEARCH_REQUESTS));
+    }
+    @Test void anthropicReportsBillableServerSideSearchRequests() {
+        Usage usage = parse("""
+            {"usage":{"input_tokens":5,"output_tokens":1,"server_tool_use":{"web_search_requests":2}}}
+            """, Protocol.ANTHROPIC_MESSAGES);
+        assertEquals(new UsageMeasurement(BigDecimal.valueOf(2), REQUEST_UNIT),
+                usage.measurements().get(WEB_SEARCH_REQUESTS));
+    }
+    @Test void anthropicCompactionIterationsIncludeCacheAndServerToolUsage() {
+        Usage usage = parse("""
+            {"usage":{"input_tokens":10,"output_tokens":3,"cache_creation_input_tokens":2,"cache_read_input_tokens":1,"server_tool_use":{"web_search_requests":3},
+              "iterations":[
+                {"type":"compaction","input_tokens":100,"output_tokens":20,"cache_creation_input_tokens":40,"cache_read_input_tokens":30,
+                 "cache_creation":{"ephemeral_5m_input_tokens":25,"ephemeral_1h_input_tokens":15}},
+                {"type":"message","input_tokens":10,"output_tokens":3,"cache_creation_input_tokens":5,"cache_read_input_tokens":4,
+                 "cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3}}]}}
+            """, Protocol.ANTHROPIC_MESSAGES);
+        assertEquals(110L, usage.token(INPUT_TOKENS));
+        assertEquals(23L, usage.token(OUTPUT_TOKENS));
+        assertEquals(45L, usage.token(CACHE_WRITE_TOKENS));
+        assertEquals(27L, usage.token(CACHE_WRITE_5M_TOKENS));
+        assertEquals(18L, usage.token(CACHE_WRITE_1H_TOKENS));
+        assertEquals(34L, usage.token(CACHE_READ_TOKENS));
+        assertEquals(189L, usage.token(TIER_BASIS_TOKENS));
+        assertEquals(212L, usage.token(TOTAL_TOKENS));
+        assertEquals(new UsageMeasurement(BigDecimal.valueOf(3), REQUEST_UNIT),
+                usage.measurements().get(WEB_SEARCH_REQUESTS));
     }
     @Test void inputOnlyEndpointsAndProviderSpecificRerankArePreserved() {
         Usage embedding = parse("{\"usage\":{\"prompt_tokens\":12,\"total_tokens\":12}}", Protocol.EMBEDDINGS);
