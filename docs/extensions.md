@@ -55,6 +55,8 @@ var cost = response.usage().map(usage -> new MeteredPricingStrategy()
     .calculate(new PricingRequest(usage, prices, context)));
 ```
 
+Use `LlmClient.stream` for single-image SSE generation and JSON edits with `n=1` and `partial_images=0`. Both parameters can be omitted to use the API defaults. Confirmed usage is available through `CallOptions.completionListener` when the completed event reports all required counters. Streams that end before the completed event or contain unexpected previews leave usage unconfirmed. [OpenAI image streaming](https://developers.openai.com/api/docs/guides/image-generation#streaming)
+
 ## Peak and off-peak pricing
 
 `PeakOffPeakPricingStrategy` selects a complete rate card before delegating to a pricing strategy such as `TokenPricingStrategy`. Pass the peak card in `PricingRequest` and the off-peak card to the strategy constructor. Both cards must have the same currency. The selected card supplies all rates and context tiers for the calculation.

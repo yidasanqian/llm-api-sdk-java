@@ -2,6 +2,7 @@ package io.github.yidasanqian.llm.usage;
 
 import io.github.yidasanqian.llm.error.ErrorEnvelopeFamily;
 import io.github.yidasanqian.llm.protocol.Protocol;
+import io.github.yidasanqian.llm.protocol.SseEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -18,6 +19,48 @@ class OpenAiImagesUsageTest {
     private static final UsageContext CONTEXT = new UsageContext(Protocol.OPENAI_IMAGES);
 
     private final UsageParser parser = new UsageParser();
+
+    @ParameterizedTest
+    @ValueSource(strings = {"image_generation", "image_edit"})
+    void confirmsUsageOnlyOnSingleFinalImage(String type) {
+        var accumulator = new UsageAccumulator(CONTEXT, parser);
+        String data = """
+                {"output_format":"jpeg","usage":{"input_tokens":12,"output_tokens":664,
+                  "total_tokens":676,"input_tokens_details":{"text_tokens":12,"image_tokens":0}}}
+                """;
+        accumulator.accept(SseEvent.builder(data).event("message").build());
+        assertTrue(accumulator.latestUsage().isEmpty());
+        assertTrue(accumulator.confirmedUsage().isEmpty());
+
+        accumulator.accept(SseEvent.builder(data).event(type + ".completed").build());
+
+        assertTrue(accumulator.terminal());
+        assertEquals(664L, accumulator.confirmedUsage().orElseThrow().token(IMAGE_OUTPUT_TOKENS));
+    }
+
+    @Test void leavesUnexpectedPreviewUsageUnconfirmed() {
+        var accumulator = new UsageAccumulator(CONTEXT, parser);
+        accumulator.accept(SseEvent.builder("{\"type\":\"image_generation.partial_image\"}").build());
+        accumulator.accept(SseEvent.builder("""
+                {"type":"image_generation.completed","usage":{"input_tokens":12,"output_tokens":664,
+                  "total_tokens":676,"input_tokens_details":{"text_tokens":12,"image_tokens":0}}}
+                """).build());
+
+        assertTrue(accumulator.terminal());
+        assertTrue(accumulator.confirmedUsage().isEmpty());
+    }
+
+    @Test void completedWithoutUsageDoesNotConfirmEarlierCounters() {
+        var accumulator = new UsageAccumulator(CONTEXT, parser);
+        accumulator.accept(SseEvent.builder("""
+                {"type":"message","usage":{"input_tokens":12,"output_tokens":664,
+                  "total_tokens":676,"input_tokens_details":{"text_tokens":12,"image_tokens":0}}}
+                """).build());
+        accumulator.accept(SseEvent.builder("{\"type\":\"image_edit.completed\"}").build());
+
+        assertTrue(accumulator.terminal());
+        assertTrue(accumulator.confirmedUsage().isEmpty());
+    }
 
     @Test void normalizesLegacyGenerationWithZeroImageInput() {
         var usage = parser.parse("""

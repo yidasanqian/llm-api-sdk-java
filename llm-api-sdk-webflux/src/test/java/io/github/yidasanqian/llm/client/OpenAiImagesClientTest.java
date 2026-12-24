@@ -1,6 +1,7 @@
 package io.github.yidasanqian.llm.client;
 
 import io.github.yidasanqian.llm.protocol.Protocol;
+import io.github.yidasanqian.llm.usage.Usage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,6 +43,20 @@ class OpenAiImagesClientTest {
               "input_tokens":1047,"input_tokens_details":{"image_tokens":1024,"text_tokens":23},
               "output_tokens":962,"output_tokens_details":{"image_tokens":962,"text_tokens":0},"total_tokens":2009
             }}
+            """;
+    private static final String GENERATION_COMPLETED = """
+            {"created_at":1798101173,"type":"image_generation.completed","b64_json":"aW1hZ2U=",
+              "background":"opaque","output_format":"jpeg","quality":"low","safety_identifier":null,
+              "sequence_number":0,"size":"1536x1024","usage":{
+              "input_tokens":12,"input_tokens_details":{"image_tokens":0,"text_tokens":12},
+              "output_tokens":664,"output_tokens_details":{"image_tokens":664,"text_tokens":0},"total_tokens":676}}
+            """;
+    private static final String EDIT_COMPLETED = """
+            {"created_at":1798101532,"type":"image_edit.completed","b64_json":"ZWRpdGVk",
+              "background":"opaque","output_format":"png","quality":"low","safety_identifier":null,
+              "sequence_number":0,"size":"1254x1254","usage":{
+              "input_tokens":1047,"input_tokens_details":{"image_tokens":1024,"text_tokens":23},
+              "output_tokens":962,"output_tokens_details":{"image_tokens":962,"text_tokens":0},"total_tokens":2009}}
             """;
 
     private final AtomicReference<String> requestPath = new AtomicReference<>();
@@ -140,13 +155,59 @@ class OpenAiImagesClientTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {GENERATE, EDIT})
+    void forwardsFinalImageAndConfirmsStreamUsage(String path) {
+        boolean editing = EDIT.equals(path);
+        String type = editing ? "image_edit.completed" : "image_generation.completed";
+        String json = JSON.readTree(editing ? EDIT_COMPLETED : GENERATION_COMPLETED).toString();
+        if (editing) {
+            // Match the observed SSE size without storing the original Base64 image.
+            json = json.replace("ZWRpdGVk", "A".repeat(3_440_000));
+        }
+        String completedJson = json;
+        startServer(200, "text/event-stream", "event: " + type + "\ndata: " + json + "\n\n");
+        AtomicReference<CallCompletion> completion = new AtomicReference<>();
+        CallOptions options = CallOptions.builder().completionListener(completion::set).build();
+        Map<String, Object> body = editing
+                ? Map.of("prompt", "Add clouds", "images", List.of(Map.of("image_url", "https://example.com/heron.png")), "partial_images", 0, "n", 1)
+                : Map.of("prompt", "A blue heron", "output_format", "jpeg", "stream", false);
+        try (LlmClient client = LlmClient.builder().build()) {
+            LlmRequest request = new LlmRequest(endpoint(path, "gpt-image-2"), body, options);
+            StepVerifier.create(client.stream(request))
+                    .expectNextMatches(event -> event instanceof LlmStreamEvent.Headers headers && headers.statusCode() == 200)
+                    .expectNextMatches(event -> event instanceof LlmStreamEvent.Data data
+                            && type.equals(data.event().event()) && completedJson.equals(data.event().data()))
+                    .expectComplete().verify(WAIT);
+
+            assertThat(requestPath).hasValue(path);
+            assertThat(JSON.readTree(requestBody.get()).path("stream").asBoolean()).isTrue();
+            assertThat(completion.get().outcome()).isEqualTo(CallOutcome.COMPLETED);
+            assertUsage(completion.get().usage().orElseThrow(), editing ? 23 : 12, editing ? 1024 : 0, editing ? 962 : 664);
+        }
+    }
+
     @Test
-    void rejectsStreamingBeforeCallingTheUpstream() {
+    void streamEndingBeforeFinalImageHasNoConfirmedUsage() {
+        startServer(200, "text/event-stream", "event: message\ndata: {}\n\n");
+        AtomicReference<CallCompletion> completion = new AtomicReference<>();
+        CallOptions options = CallOptions.builder().completionListener(completion::set).build();
+        try (LlmClient client = LlmClient.builder().build()) {
+            LlmRequest request = new LlmRequest(endpoint(GENERATE, "gpt-image-2"), Map.of("prompt", "A blue heron"), options);
+            StepVerifier.create(client.stream(request)).expectNextCount(2).expectComplete().verify(WAIT);
+            assertThat(completion.get().usage()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"partial_images", "n"})
+    void rejectsUnsupportedImageStreamOptionsBeforeCallingUpstream(String option) {
         startServer(200, GENERATED);
         try (LlmClient client = LlmClient.builder().build()) {
-            LlmRequest request = new LlmRequest(endpoint(GENERATE, "gpt-image-2"), Map.of("prompt", "A blue heron"));
+            LlmRequest request = new LlmRequest(endpoint(GENERATE, "gpt-image-2"), Map.of("prompt", "A blue heron", option, 2));
 
-            StepVerifier.create(client.stream(request)).expectError(IllegalArgumentException.class).verify(WAIT);
+            StepVerifier.create(client.stream(request)).expectErrorMatches(error ->
+                    error instanceof IllegalArgumentException && error.getMessage().contains(option)).verify(WAIT);
             assertThat(requestPath.get()).isNull();
         }
     }
@@ -174,7 +235,10 @@ class OpenAiImagesClientTest {
     }
 
     private static void assertUsage(LlmResponse response, long textInput, long imageInput, long imageOutput) {
-        var usage = response.usage().orElseThrow();
+        assertUsage(response.usage().orElseThrow(), textInput, imageInput, imageOutput);
+    }
+
+    private static void assertUsage(Usage usage, long textInput, long imageInput, long imageOutput) {
         assertThat(usage.measurements()).containsOnlyKeys(TEXT_INPUT_TOKENS, IMAGE_INPUT_TOKENS, IMAGE_OUTPUT_TOKENS);
         assertThat(usage.token(TEXT_INPUT_TOKENS)).isEqualTo(textInput);
         assertThat(usage.token(IMAGE_INPUT_TOKENS)).isEqualTo(imageInput);
@@ -187,13 +251,17 @@ class OpenAiImagesClientTest {
     }
 
     private void startServer(int statusCode, String body) {
+        startServer(statusCode, "application/json", body);
+    }
+
+    private void startServer(int statusCode, String contentType, String body) {
         server = HttpServer.create().host("127.0.0.1").port(0).handle((request, response) -> {
             requestPath.set(request.uri());
             requestAuth.set(request.requestHeaders().get("Authorization"));
             requestContentType.set(request.requestHeaders().get("Content-Type"));
             return request.receive().aggregate().asString().flatMap(payload -> {
                 requestBody.set(payload);
-                return response.status(statusCode).header("Content-Type", "application/json")
+                return response.status(statusCode).header("Content-Type", contentType)
                         .sendString(Mono.just(body)).then();
             });
         }).bindNow();

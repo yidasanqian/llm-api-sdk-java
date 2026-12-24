@@ -17,6 +17,7 @@ public final class UsageAccumulator {
     private Usage latest;
     private Usage confirmed;
     private boolean terminal;
+    private boolean imagePreviewSeen;
     public UsageAccumulator(UsageContext context) { this(context, new UsageParser()); }
     public UsageAccumulator(UsageContext context, UsageParser parser) {
         this.context = Objects.requireNonNull(context, "context");
@@ -63,6 +64,20 @@ public final class UsageAccumulator {
                 confirmed = parser.parse(root, context).orElse(null);
                 terminal = true;
             } else if ("response.failed".equals(type) || "error".equals(type)) terminal = true;
+        } else if (Protocol.OPENAI_IMAGES.equals(protocol)) {
+            switch (type) {
+                case "image_generation.partial_image", "image_edit.partial_image" -> imagePreviewSeen = true;
+                case "image_generation.completed", "image_edit.completed" -> {
+                    // The provider has not specified whether final usage includes preview tokens.
+                    if (!imagePreviewSeen) {
+                        confirmed = parser.parse(root, context).orElse(null);
+                        latest = confirmed;
+                    }
+                    terminal = true;
+                }
+                case "error" -> terminal = true;
+                default -> { }
+            }
         } else if (Protocol.GEMINI.equals(protocol)) {
             Optional<Usage> current = parser.parse(root, context);
             current.ifPresent(value -> latest = value);

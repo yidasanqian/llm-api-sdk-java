@@ -26,6 +26,7 @@ import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.client.HttpClient;
 import reactor.util.context.Context;
 import reactor.netty.resources.ConnectionProvider;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
@@ -93,9 +94,6 @@ public final class LlmClient implements AutoCloseable {
     public Flux<LlmStreamEvent> stream(LlmRequest request) {
         Objects.requireNonNull(request, "request");
         Protocol protocol = request.endpoint().protocol();
-        if (protocol.equals(Protocol.OPENAI_IMAGES)) {
-            return Flux.error(new IllegalArgumentException("OpenAI Images streaming is not supported"));
-        }
         if (protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK)
                 || protocol.equals(Protocol.SEEDANCE_VIDEO)) {
             return Flux.error(new IllegalArgumentException("Embedding, rerank and Seedance video endpoints do not support streaming"));
@@ -148,6 +146,10 @@ public final class LlmClient implements AutoCloseable {
         boolean modelInBody = conversation || images || inputOnly || protocol.equals(Protocol.SEEDANCE_VIDEO);
         if (modelInBody && endpoint.model() != null) body.put("model", endpoint.model());
         if (conversation || images) body.put("stream", stream);
+        if (images && stream) {
+            requireImageStreamOption(body, "n", 1);
+            requireImageStreamOption(body, "partial_images", 0);
+        }
         if (stream && protocol.equals(Protocol.OPENAI_CHAT)) {
             Map<String, Object> streamOptions = new LinkedHashMap<>();
             Object supplied = body.get("stream_options");
@@ -160,6 +162,15 @@ public final class LlmClient implements AutoCloseable {
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(stream ? MediaType.TEXT_EVENT_STREAM : MediaType.APPLICATION_JSON)
                 .bodyValue(mapper.writeValueAsString(body));
+    }
+
+    private void requireImageStreamOption(Map<String, Object> body, String name, int supported) {
+        Object value = body.get(name);
+        if (value == null) return;
+        JsonNode option = mapper.valueToTree(value);
+        if (!option.isNull() && (!option.isIntegralNumber() || !option.canConvertToInt() || option.asInt() != supported)) {
+            throw new IllegalArgumentException("OpenAI Images streaming requires " + name + "=" + supported);
+        }
     }
 
     private <T> Flux<T> forward(Flux<T> source, CallState state, boolean allowDrain) {
