@@ -98,8 +98,9 @@ public class UsageParser {
         if (root == null || !root.isObject()) return Optional.empty();
         UsageDecoder custom = decoders.get(context.protocol());
         if (custom != null) return Objects.requireNonNull(custom.decode(root, context), "decoder result");
-        Map<String, UsageMeasurement> values = new LinkedHashMap<>();
         Protocol protocol = context.protocol();
+        if (Protocol.OPENAI_IMAGES.equals(protocol)) return openAiImages(root);
+        Map<String, UsageMeasurement> values = new LinkedHashMap<>();
         if (Protocol.OPENAI_CHAT.equals(protocol)) openAi(root.get("usage"), values, true);
         else if (Protocol.OPENAI_RESPONSES.equals(protocol)) openAi(root.has("response") ? root.path("response").get("usage") : root.get("usage"), values, false);
         else if (Protocol.ANTHROPIC_MESSAGES.equals(protocol)) anthropic(root.get("usage"), values);
@@ -127,6 +128,42 @@ public class UsageParser {
         add(values, CACHE_READ_TOKENS, read);
         add(values, CACHE_WRITE_TOKENS, write);
         add(values, TIER_BASIS_TOKENS, raw);
+    }
+
+    private Optional<Usage> openAiImages(JsonNode root) {
+        // Images responses default to PNG. SVG adds separately billed authoring usage.
+        String format = root.path("output_format").asString("png");
+        if (!("png".equals(format) || "jpeg".equals(format) || "webp".equals(format))
+                || root.hasNonNull("svg_usage")) return Optional.empty();
+
+        JsonNode usage = root.path("usage");
+        JsonNode inputs = usage.path("input_tokens_details");
+        try {
+            Long input = number(usage, "input_tokens");
+            Long output = number(usage, "output_tokens");
+            Long textInput = number(inputs, "text_tokens");
+            Long imageInput = number(inputs, "image_tokens");
+            if (input == null || output == null || textInput == null || imageInput == null
+                    || input - textInput != imageInput) return Optional.empty();
+
+            Long total = number(usage, "total_tokens");
+            if (total != null && total - input != output) return Optional.empty();
+
+            if (usage.hasNonNull("output_tokens_details")) {
+                JsonNode outputs = usage.path("output_tokens_details");
+                Long imageOutput = number(outputs, "image_tokens");
+                Long textOutput = number(outputs, "text_tokens");
+                if (!output.equals(imageOutput) || zero(textOutput) != 0) return Optional.empty();
+            }
+
+            return Optional.of(Usage.upstream(Map.of(
+                    TEXT_INPUT_TOKENS, UsageMeasurement.tokens(textInput),
+                    IMAGE_INPUT_TOKENS, UsageMeasurement.tokens(imageInput),
+                    IMAGE_OUTPUT_TOKENS, UsageMeasurement.tokens(output))));
+        } catch (IllegalArgumentException invalidCounter) {
+            // Unusable billing metadata should not discard the generated image response.
+            return Optional.empty();
+        }
     }
 
     private void anthropic(JsonNode usage, Map<String, UsageMeasurement> values) {

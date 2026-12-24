@@ -9,6 +9,7 @@ import java.util.Objects;
 public record Protocol(String id) {
     public static final Protocol OPENAI_CHAT = new Protocol("openai-chat");
     public static final Protocol OPENAI_RESPONSES = new Protocol("openai-responses");
+    public static final Protocol OPENAI_IMAGES = new Protocol("openai-images");
     public static final Protocol ANTHROPIC_MESSAGES = new Protocol("anthropic-messages");
     public static final Protocol GEMINI = new Protocol("gemini");
     public static final Protocol SEEDANCE_VIDEO = new Protocol("seedance-video");

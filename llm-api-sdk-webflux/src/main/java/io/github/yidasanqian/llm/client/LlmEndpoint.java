@@ -30,7 +30,7 @@ public final class LlmEndpoint {
             if (protocol.equals(Protocol.ANTHROPIC_MESSAGES)) resolved.put("x-api-key", builder.apiKey);
             else if (protocol.equals(Protocol.GEMINI)) resolved.put("x-goog-api-key", builder.apiKey);
             else if (protocol.equals(Protocol.OPENAI_CHAT) || protocol.equals(Protocol.OPENAI_RESPONSES)
-                    || protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK)
+                    || protocol.equals(Protocol.OPENAI_IMAGES) || protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK)
                     || protocol.equals(Protocol.SEEDANCE_VIDEO)) {
                 resolved.put("Authorization", "Bearer " + builder.apiKey);
             } else throw new IllegalArgumentException("Custom protocols must provide explicit authentication headers");

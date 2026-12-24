@@ -40,6 +40,21 @@ Built-in streaming parsing uses the supplied `UsageParser` mapper and its JSON r
 
 `PricingStrategy.calculate(PricingRequest)` is the common boundary. Its input contains `Usage`, a `PriceSpec` and a `PricingContext`; its output is `CostBreakdown`. The host selects the billable instant (for example request acceptance or task completion) and time zone. Strategies never read the system clock or fetch prices.
 
+## OpenAI image usage and pricing
+
+Use `Protocol.OPENAI_IMAGES` with `LlmClient.execute` for `/v1/images/generations` and JSON `/v1/images/edits`. For PNG, JPEG and WebP, the SDK exposes three disjoint upstream meters when the response contains usable billing details. A successful response may still have empty usage. The host can keep that request pending settlement while returning the original image body.
+
+The example uses the published Standard rates in USD per million tokens. Supply the applicable rate card for your upstream account. [OpenAI image generation pricing](https://developers.openai.com/api/docs/pricing#image-generation)
+
+```java
+var prices = new PriceSpec(Currency.getInstance("USD"), Map.of(
+    UsageDimensions.TEXT_INPUT_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("5")),
+    UsageDimensions.IMAGE_INPUT_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("8")),
+    UsageDimensions.IMAGE_OUTPUT_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("30"))));
+var cost = response.usage().map(usage -> new MeteredPricingStrategy()
+    .calculate(new PricingRequest(usage, prices, context)));
+```
+
 ## Peak and off-peak pricing
 
 `PeakOffPeakPricingStrategy` selects a complete rate card before delegating to a pricing strategy such as `TokenPricingStrategy`. Pass the peak card in `PricingRequest` and the off-peak card to the strategy constructor. Both cards must have the same currency. The selected card supplies all rates and context tiers for the calculation.

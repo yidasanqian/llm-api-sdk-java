@@ -93,6 +93,9 @@ public final class LlmClient implements AutoCloseable {
     public Flux<LlmStreamEvent> stream(LlmRequest request) {
         Objects.requireNonNull(request, "request");
         Protocol protocol = request.endpoint().protocol();
+        if (protocol.equals(Protocol.OPENAI_IMAGES)) {
+            return Flux.error(new IllegalArgumentException("OpenAI Images streaming is not supported"));
+        }
         if (protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK)
                 || protocol.equals(Protocol.SEEDANCE_VIDEO)) {
             return Flux.error(new IllegalArgumentException("Embedding, rerank and Seedance video endpoints do not support streaming"));
@@ -140,10 +143,11 @@ public final class LlmClient implements AutoCloseable {
         Protocol protocol = endpoint.protocol();
         boolean conversation = protocol.equals(Protocol.OPENAI_CHAT) || protocol.equals(Protocol.OPENAI_RESPONSES)
                 || protocol.equals(Protocol.ANTHROPIC_MESSAGES);
+        boolean images = protocol.equals(Protocol.OPENAI_IMAGES);
         boolean inputOnly = protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK);
-        boolean modelInBody = conversation || inputOnly || protocol.equals(Protocol.SEEDANCE_VIDEO);
+        boolean modelInBody = conversation || images || inputOnly || protocol.equals(Protocol.SEEDANCE_VIDEO);
         if (modelInBody && endpoint.model() != null) body.put("model", endpoint.model());
-        if (conversation) body.put("stream", stream);
+        if (conversation || images) body.put("stream", stream);
         if (stream && protocol.equals(Protocol.OPENAI_CHAT)) {
             Map<String, Object> streamOptions = new LinkedHashMap<>();
             Object supplied = body.get("stream_options");
