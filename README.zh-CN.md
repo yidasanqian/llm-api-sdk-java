@@ -4,7 +4,7 @@
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-007396?logo=openjdk&logoColor=white)](pom.xml)
 [![Jackson 3.3](https://img.shields.io/badge/Jackson-3.3-2E7D32)](pom.xml)
 [![许可证：Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
-[![版本：0.2.0](https://img.shields.io/badge/version-0.2.0-orange)](CHANGELOG.md)
+[![版本：0.3.0](https://img.shields.io/badge/version-0.3.0-orange)](CHANGELOG.md)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.yidasanqian/llm-api-sdk-core?label=Maven%20Central&logo=apachemaven&logoColor=white)](https://central.sonatype.com/artifact/io.github.yidasanqian/llm-api-sdk-core)
 
 [English](README.md) | **简体中文**
@@ -19,7 +19,7 @@
 - 从**上游**协议读取 usage，让计费依据提供商实际返回的用量，而不是客户端路由暗示的用量。
 - 拒绝静默计费：缺失 usage 不等于零用量，应计费用量为正却缺少费率时会失败，而不是按零收费。
 
-**当前状态：** `0.2.0`，已发布到 Maven Central。构建、签名、Central 发布和 GitHub Release 均由 GitHub Actions 自动执行。
+GitHub Actions 自动构建、签名并发布制品到 Maven Central，随后创建 GitHub Release。
 
 ## 安装
 
@@ -29,12 +29,12 @@
 <dependency>
   <groupId>io.github.yidasanqian</groupId>
   <artifactId>llm-api-sdk-webflux</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 <dependency>
   <groupId>io.github.yidasanqian</groupId>
   <artifactId>llm-api-sdk-pricing</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-24
+
+- Add peak and off-peak pricing by request time and 4K output-token rates for Seedance video tasks.
+- Add usage accounting and pricing for OpenAI image generation and edits, including single-image streaming, Gemini image generation, and Grok image costs reported by xAI.
+- Extend OpenAI, Anthropic and Gemini conversation usage accounting and pricing for provider-specific token dimensions.
+- Align the default client idle timeout with the OpenAI Java SDK at 10 minutes.
+
 ## 0.2.0 — 2026-11-18
 
 - Rename the repository to `llm-api-sdk-java` and update SCM, CI badge and security advisory links. Maven coordinates are unchanged.
