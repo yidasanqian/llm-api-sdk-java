@@ -14,6 +14,7 @@ import reactor.netty.http.server.HttpServer;
 import reactor.test.StepVerifier;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
@@ -101,6 +102,23 @@ class ProviderImagesClientTest {
             assertThat(sent.path("model").asString()).isEqualTo("gemini-nano-banana-3");
             assertThat(sent.path("stream").asBoolean()).isFalse();
             assertThat(response.usage().orElseThrow().token(IMAGE_OUTPUT_TOKENS)).isEqualTo(1120L);
+        } finally {
+            server.disposeNow();
+        }
+    }
+
+    @Test void grokImagesPostUsesBearerAndConfirmsReportedCost() {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        DisposableServer server = server("application/json",
+                "{\"data\":[{\"url\":\"https://example.com/image.png\"}],\"usage\":{\"cost_in_usd_ticks\":400000001}}", requestBody);
+        var endpoint = LlmEndpoint.builder(Protocol.GROK_IMAGES, uri(server, "/v1/images/edits"))
+                .apiKey("test-grok").model("grok-imagine-image-2.0").build();
+        try (var client = LlmClient.builder().build()) {
+            LlmResponse response = client.execute(new LlmRequest(endpoint, Map.of("prompt", "Add clouds"))).block(WAIT);
+            assertThat(endpoint.headers()).containsEntry("Authorization", "Bearer test-grok");
+            assertThat(JSON.readTree(requestBody.get()).path("model").asString()).isEqualTo("grok-imagine-image-2.0");
+            assertThat(response.usage().orElseThrow().measurements().get(COST_IN_USD_TICKS).quantity())
+                    .isEqualByComparingTo(new BigDecimal("400000001"));
         } finally {
             server.disposeNow();
         }

@@ -94,7 +94,7 @@ public final class LlmClient implements AutoCloseable {
     public Flux<LlmStreamEvent> stream(LlmRequest request) {
         Objects.requireNonNull(request, "request");
         Protocol protocol = request.endpoint().protocol();
-        if (protocol.equals(Protocol.GEMINI_INTERACTIONS_IMAGE)) {
+        if (protocol.equals(Protocol.GROK_IMAGES) || protocol.equals(Protocol.GEMINI_INTERACTIONS_IMAGE)) {
             return Flux.error(new IllegalArgumentException("This image protocol uses JSON responses"));
         }
         if (protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK)
@@ -149,7 +149,7 @@ public final class LlmClient implements AutoCloseable {
         boolean interactions = protocol.equals(Protocol.GEMINI_INTERACTIONS_IMAGE);
         boolean inputOnly = protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK);
         boolean modelInBody = conversation || images || interactions || inputOnly
-                || protocol.equals(Protocol.SEEDANCE_VIDEO);
+                || protocol.equals(Protocol.GROK_IMAGES) || protocol.equals(Protocol.SEEDANCE_VIDEO);
         if (modelInBody && endpoint.model() != null) body.put("model", endpoint.model());
         if (conversation || images || interactions) body.put("stream", stream);
         if (images && stream) {

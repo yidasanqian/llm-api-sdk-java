@@ -31,7 +31,7 @@ public final class LlmEndpoint {
             else if (protocol.equals(Protocol.GEMINI) || protocol.equals(Protocol.GEMINI_IMAGE)
                     || protocol.equals(Protocol.GEMINI_INTERACTIONS_IMAGE)) resolved.put("x-goog-api-key", builder.apiKey);
             else if (protocol.equals(Protocol.OPENAI_CHAT) || protocol.equals(Protocol.OPENAI_RESPONSES)
-                    || protocol.equals(Protocol.OPENAI_IMAGES)
+                    || protocol.equals(Protocol.OPENAI_IMAGES) || protocol.equals(Protocol.GROK_IMAGES)
                     || protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK)
                     || protocol.equals(Protocol.SEEDANCE_VIDEO)) {
                 resolved.put("Authorization", "Bearer " + builder.apiKey);

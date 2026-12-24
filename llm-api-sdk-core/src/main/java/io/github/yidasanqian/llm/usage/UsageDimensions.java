@@ -9,6 +9,7 @@ public final class UsageDimensions {
     public static final String IMAGE_INPUT_TOKENS = "image_input_tokens";
     public static final String TEXT_OUTPUT_TOKENS = "text_output_tokens";
     public static final String IMAGE_OUTPUT_TOKENS = "image_output_tokens";
+    public static final String COST_IN_USD_TICKS = "cost_in_usd_ticks";
     public static final String TOTAL_TOKENS = "total_tokens";
     public static final String CACHE_READ_TOKENS = "cache_read_tokens";
     public static final String CACHE_WRITE_TOKENS = "cache_write_tokens";
@@ -20,6 +21,7 @@ public final class UsageDimensions {
     public static final String REQUESTS = "requests";
     public static final String WEB_SEARCH_REQUESTS = "web_search_requests";
     public static final String TOKEN_UNIT = "token";
+    public static final String USD_TICK_UNIT = "usd_tick";
     public static final String REQUEST_UNIT = "request";
     private UsageDimensions() { }
 }

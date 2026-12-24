@@ -10,6 +10,7 @@ public record Protocol(String id) {
     public static final Protocol OPENAI_CHAT = new Protocol("openai-chat");
     public static final Protocol OPENAI_RESPONSES = new Protocol("openai-responses");
     public static final Protocol OPENAI_IMAGES = new Protocol("openai-images");
+    public static final Protocol GROK_IMAGES = new Protocol("grok-images");
     public static final Protocol ANTHROPIC_MESSAGES = new Protocol("anthropic-messages");
     public static final Protocol GEMINI = new Protocol("gemini");
     public static final Protocol GEMINI_IMAGE = new Protocol("gemini-image");

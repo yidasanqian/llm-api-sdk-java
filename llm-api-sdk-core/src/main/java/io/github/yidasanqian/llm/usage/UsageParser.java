@@ -112,6 +112,7 @@ public class UsageParser {
         if (custom != null) return Objects.requireNonNull(custom.decode(root, context), "decoder result");
         Protocol protocol = context.protocol();
         if (Protocol.OPENAI_IMAGES.equals(protocol)) return openAiImages(root);
+        if (Protocol.GROK_IMAGES.equals(protocol)) return GrokImagesUsage.parse(root);
         if (Protocol.GEMINI_IMAGE.equals(protocol)) return GeminiImageUsage.parseGenerateContent(root);
         if (Protocol.GEMINI_INTERACTIONS_IMAGE.equals(protocol)) return GeminiImageUsage.parseInteraction(root);
         Map<String, UsageMeasurement> values = new LinkedHashMap<>();
