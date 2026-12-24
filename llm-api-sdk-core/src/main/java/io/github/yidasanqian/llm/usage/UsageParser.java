@@ -112,6 +112,8 @@ public class UsageParser {
         if (custom != null) return Objects.requireNonNull(custom.decode(root, context), "decoder result");
         Protocol protocol = context.protocol();
         if (Protocol.OPENAI_IMAGES.equals(protocol)) return openAiImages(root);
+        if (Protocol.GEMINI_IMAGE.equals(protocol)) return GeminiImageUsage.parseGenerateContent(root);
+        if (Protocol.GEMINI_INTERACTIONS_IMAGE.equals(protocol)) return GeminiImageUsage.parseInteraction(root);
         Map<String, UsageMeasurement> values = new LinkedHashMap<>();
         if (Protocol.OPENAI_CHAT.equals(protocol)) openAi(root.get("usage"), values, true);
         else if (Protocol.OPENAI_RESPONSES.equals(protocol)) {
@@ -285,7 +287,7 @@ public class UsageParser {
         return field.startsWith("/") ? counterValue(usage.at(field), field) : number(usage, field);
     }
     private static boolean present(JsonNode node) { return node != null && node.isObject() && !node.isEmpty(); }
-    private static Long number(JsonNode node, String field) {
+    static Long number(JsonNode node, String field) {
         return node == null ? null : counterValue(node.get(field), field);
     }
     private static Long counterValue(JsonNode value, String field) {

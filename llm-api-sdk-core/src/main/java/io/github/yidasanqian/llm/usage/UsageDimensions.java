@@ -1,12 +1,13 @@
 package io.github.yidasanqian.llm.usage;
 
-/** Standard token dimensions. Custom meters can use additional names without changing the SDK. */
+/** Standard usage dimensions. Custom meters can use additional names without changing the SDK. */
 public final class UsageDimensions {
     public static final String RAW_INPUT_TOKENS = "raw_input_tokens";
     public static final String INPUT_TOKENS = "input_tokens";
     public static final String OUTPUT_TOKENS = "output_tokens";
     public static final String TEXT_INPUT_TOKENS = "text_input_tokens";
     public static final String IMAGE_INPUT_TOKENS = "image_input_tokens";
+    public static final String TEXT_OUTPUT_TOKENS = "text_output_tokens";
     public static final String IMAGE_OUTPUT_TOKENS = "image_output_tokens";
     public static final String TOTAL_TOKENS = "total_tokens";
     public static final String CACHE_READ_TOKENS = "cache_read_tokens";

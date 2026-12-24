@@ -12,6 +12,8 @@ public record Protocol(String id) {
     public static final Protocol OPENAI_IMAGES = new Protocol("openai-images");
     public static final Protocol ANTHROPIC_MESSAGES = new Protocol("anthropic-messages");
     public static final Protocol GEMINI = new Protocol("gemini");
+    public static final Protocol GEMINI_IMAGE = new Protocol("gemini-image");
+    public static final Protocol GEMINI_INTERACTIONS_IMAGE = new Protocol("gemini-interactions-image");
     public static final Protocol SEEDANCE_VIDEO = new Protocol("seedance-video");
     public static final Protocol EMBEDDINGS = new Protocol("embeddings");
     public static final Protocol RERANK = new Protocol("rerank");

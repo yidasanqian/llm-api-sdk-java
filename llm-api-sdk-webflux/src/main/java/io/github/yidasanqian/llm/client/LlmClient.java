@@ -94,6 +94,9 @@ public final class LlmClient implements AutoCloseable {
     public Flux<LlmStreamEvent> stream(LlmRequest request) {
         Objects.requireNonNull(request, "request");
         Protocol protocol = request.endpoint().protocol();
+        if (protocol.equals(Protocol.GEMINI_INTERACTIONS_IMAGE)) {
+            return Flux.error(new IllegalArgumentException("This image protocol uses JSON responses"));
+        }
         if (protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK)
                 || protocol.equals(Protocol.SEEDANCE_VIDEO)) {
             return Flux.error(new IllegalArgumentException("Embedding, rerank and Seedance video endpoints do not support streaming"));
@@ -131,6 +134,7 @@ public final class LlmClient implements AutoCloseable {
                     return state.options.rawEventHandler().apply(event).thenReturn(observed);
                 }), 1)
                 .takeUntil(ObservedEvent::terminal)
+                .doOnComplete(state::endOfStream)
                 .map(observed -> new LlmStreamEvent.Data(observed.event()));
         return Flux.concat(Mono.just(head), body);
     }
@@ -142,13 +146,19 @@ public final class LlmClient implements AutoCloseable {
         boolean conversation = protocol.equals(Protocol.OPENAI_CHAT) || protocol.equals(Protocol.OPENAI_RESPONSES)
                 || protocol.equals(Protocol.ANTHROPIC_MESSAGES);
         boolean images = protocol.equals(Protocol.OPENAI_IMAGES);
+        boolean interactions = protocol.equals(Protocol.GEMINI_INTERACTIONS_IMAGE);
         boolean inputOnly = protocol.equals(Protocol.EMBEDDINGS) || protocol.equals(Protocol.RERANK);
-        boolean modelInBody = conversation || images || inputOnly || protocol.equals(Protocol.SEEDANCE_VIDEO);
+        boolean modelInBody = conversation || images || interactions || inputOnly
+                || protocol.equals(Protocol.SEEDANCE_VIDEO);
         if (modelInBody && endpoint.model() != null) body.put("model", endpoint.model());
-        if (conversation || images) body.put("stream", stream);
+        if (conversation || images || interactions) body.put("stream", stream);
         if (images && stream) {
-            requireImageStreamOption(body, "n", 1);
-            requireImageStreamOption(body, "partial_images", 0);
+            requireImageStreamOption(protocol, body.get("n"), "n", 1);
+            requireImageStreamOption(protocol, body.get("partial_images"), "partial_images", 0);
+        }
+        if (stream && protocol.equals(Protocol.GEMINI_IMAGE)) {
+            JsonNode generationConfig = mapper.valueToTree(body.get("generationConfig"));
+            requireImageStreamOption(protocol, generationConfig.get("candidateCount"), "candidateCount", 1);
         }
         if (stream && protocol.equals(Protocol.OPENAI_CHAT)) {
             Map<String, Object> streamOptions = new LinkedHashMap<>();
@@ -164,12 +174,12 @@ public final class LlmClient implements AutoCloseable {
                 .bodyValue(mapper.writeValueAsString(body));
     }
 
-    private void requireImageStreamOption(Map<String, Object> body, String name, int supported) {
-        Object value = body.get(name);
+    private void requireImageStreamOption(Protocol protocol, Object value, String name, int supported) {
         if (value == null) return;
         JsonNode option = mapper.valueToTree(value);
         if (!option.isNull() && (!option.isIntegralNumber() || !option.canConvertToInt() || option.asInt() != supported)) {
-            throw new IllegalArgumentException("OpenAI Images streaming requires " + name + "=" + supported);
+            String provider = Protocol.GEMINI_IMAGE.equals(protocol) ? "Gemini image" : "OpenAI Images";
+            throw new IllegalArgumentException(provider + " streaming requires " + name + "=" + supported);
         }
     }
 
@@ -229,6 +239,11 @@ public final class LlmClient implements AutoCloseable {
             confirmed = accumulator.confirmedUsage();
             partial = accumulator.latestUsage();
             terminal = accumulator.terminal();
+        }
+        synchronized void endOfStream() {
+            if (finished.get() || !Protocol.GEMINI_IMAGE.equals(context.protocol())) return;
+            accumulator.endOfStream();
+            confirmed = accumulator.confirmedUsage();
         }
         boolean finish(CallOutcome outcome, Throwable error) {
             CallCompletion completion;

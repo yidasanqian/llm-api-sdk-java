@@ -18,6 +18,7 @@ public final class UsageAccumulator {
     private Usage confirmed;
     private boolean terminal;
     private boolean imagePreviewSeen;
+    private boolean geminiImageFinished;
     public UsageAccumulator(UsageContext context) { this(context, new UsageParser()); }
     public UsageAccumulator(UsageContext context, UsageParser parser) {
         this.context = Objects.requireNonNull(context, "context");
@@ -78,6 +79,8 @@ public final class UsageAccumulator {
                 case "error" -> terminal = true;
                 default -> { }
             }
+        } else if (Protocol.GEMINI_IMAGE.equals(protocol)) {
+            acceptGeminiImage(root, type);
         } else if (Protocol.GEMINI.equals(protocol)) {
             Optional<Usage> current = parser.parse(root, context);
             current.ifPresent(value -> latest = value);
@@ -94,6 +97,33 @@ public final class UsageAccumulator {
             terminal = "error".equals(type);
         }
     }
+
+    private void acceptGeminiImage(JsonNode root, String type) {
+        if ("error".equals(type) || root.hasNonNull("error")) {
+            latest = null;
+            terminal = true;
+            return;
+        }
+        JsonNode candidates = root.path("candidates");
+        if (root.has("candidates") && !candidates.isArray()) {
+            geminiImageFinished = false;
+            latest = null;
+        } else if (!candidates.isEmpty()) {
+            String reason = candidates.path(0).path("finishReason").asString("");
+            geminiImageFinished = candidates.size() == 1 && !reason.isBlank() && !"FINISH_REASON_UNSPECIFIED".equals(reason);
+            latest = null;
+        }
+        if (geminiImageFinished && root.has("usageMetadata")) latest = parser.parse(root, context).orElse(null);
+    }
+
+    /** Confirms the final Gemini image usage after the SSE transport ends normally. */
+    public synchronized void endOfStream() {
+        if (Protocol.GEMINI_IMAGE.equals(context.protocol()) && decoder == null && !terminal) {
+            confirmed = latest;
+            terminal = true;
+        }
+    }
+
     public synchronized Optional<Usage> latestUsage() { return Optional.ofNullable(latest); }
     public synchronized Optional<Usage> confirmedUsage() { return Optional.ofNullable(confirmed); }
     public synchronized boolean terminal() { return terminal; }

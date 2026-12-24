@@ -8,7 +8,8 @@ public enum ErrorEnvelopeFamily {
 
     public static ErrorEnvelopeFamily from(Protocol protocol) {
         if (Protocol.ANTHROPIC_MESSAGES.equals(protocol)) return ANTHROPIC;
-        if (Protocol.GEMINI.equals(protocol)) return GEMINI;
+        if (Protocol.GEMINI.equals(protocol) || Protocol.GEMINI_IMAGE.equals(protocol)
+                || Protocol.GEMINI_INTERACTIONS_IMAGE.equals(protocol)) return GEMINI;
         if (Protocol.OPENAI_CHAT.equals(protocol) || Protocol.OPENAI_RESPONSES.equals(protocol)
                 || Protocol.OPENAI_IMAGES.equals(protocol) || Protocol.EMBEDDINGS.equals(protocol)
                 || Protocol.RERANK.equals(protocol)) return OPENAI;
