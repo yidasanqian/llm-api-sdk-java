@@ -145,7 +145,9 @@ var context = new PricingContext(requestStartedAt, ZoneId.of("Asia/Shanghai"));
 var cost = new TokenPricingStrategy().calculate(new PricingRequest(usage, prices, context));
 ```
 
-以上费率仅用于示例。缓存用量为正时，也必须提供明确费率。缺失 usage 不等于零用量；应计费用量为正但缺少费率时，计算会失败，不会静默按零计费。缓存写入按 5 分钟、1 小时和剩余用量拆分，避免重复收费。上下文档位根据上游用量基数选择整套费率，不采用累进分段计价。成本和售价分别调用计算器。金额结果保留计算精度，汇率、折扣和结算舍入由宿主处理。
+以上费率仅用于示例。计价要求完整的输入和输出 usage，且每个非零计量项都要有明确费率。缓存写入分时长计价，通用写入费率只适用于扣除时长明细后的剩余用量。上下文档位为整次请求选择整套费率。成本和售价分别调用计算器。金额结果保留计算精度，汇率、折扣和结算舍入由宿主处理。
+
+OpenAI、Anthropic 和 Gemini 第一方对话 API 的 usage 规则和 SDK 映射见[对话模型 token 计价规则](docs/provider-chat-token-pricing.zh-CN.md)。
 
 `Protocol.SEEDANCE_VIDEO` 内置“仅成功任务”的 usage 解码和六档每百万输出 Token 计价。费率与 `has_video_input` 由调用方提供；任务轮询、持久化、幂等和结算仍由宿主负责。详见 [Seedance 视频任务](docs/seedance-video.md)。
 
