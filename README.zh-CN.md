@@ -149,6 +149,8 @@ var cost = new TokenPricingStrategy().calculate(new PricingRequest(usage, prices
 
 OpenAI、Anthropic 和 Gemini 第一方对话 API 的 usage 规则和 SDK 映射见[对话模型 token 计价规则](docs/provider-chat-token-pricing.zh-CN.md)。
 
+SDK 支持 OpenAI Images、Gemini Nano Banana 和 Grok Imagine 的图像用量计价。各接口、费率和接入示例见[图像模型 usage 计价规则](docs/provider-image-token-pricing.zh-CN.md)。
+
 `Protocol.SEEDANCE_VIDEO` 内置“仅成功任务”的 usage 解码和六档每百万输出 Token 计价。费率与 `has_video_input` 由调用方提供；任务轮询、持久化、幂等和结算仍由宿主负责。详见 [Seedance 视频任务](docs/seedance-video.md)。
 
 `ProtocolAdapter`、`UsageDecoder`、流式 usage 解码器和 `PricingStrategy` 都是公开扩展接口。协议标识和计量项名称允许扩展。[扩展指南](docs/extensions.md)介绍了社区协议转换器、峰谷计价和自定义视频计量。
