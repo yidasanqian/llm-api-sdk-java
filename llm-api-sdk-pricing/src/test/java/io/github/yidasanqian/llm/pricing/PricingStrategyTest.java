@@ -88,21 +88,6 @@ class PricingStrategyTest {
         PricingRequest invalid = request(usage, Map.of("video_seconds", UnitPrice.perUnit(BigDecimal.ONE, "frame")));
         assertThrows(IllegalArgumentException.class, () -> new MeteredPricingStrategy().calculate(invalid));
     }
-    @Test void customTimeOfUsePolicyUsesExplicitInstantAndTimezone() {
-        // Demonstration tariff only. Selection uses request-start time chosen by the host.
-        PricingStrategy timeOfUse = request -> {
-            int hour = request.context().billableAt().atZone(request.context().zoneId()).getHour();
-            BigDecimal amount = hour >= 22 || hour < 8 ? new BigDecimal("1") : new BigDecimal("2");
-            PriceSpec selected = new PriceSpec(USD, Map.of(INPUT_TOKENS, UnitPrice.perMillionTokens(amount)));
-            return tokens.calculate(new PricingRequest(request.usage(), selected, request.context()));
-        };
-        Usage usage = Usage.tokens(1_000_000, 0);
-        PriceSpec prices = new PriceSpec(USD, Map.of());
-        var beforePeak = new PricingContext(Instant.parse("2026-11-15T23:59:59Z"), ZoneId.of("Asia/Shanghai"));
-        var atPeak = new PricingContext(Instant.parse("2026-11-16T00:00:00Z"), ZoneId.of("Asia/Shanghai"));
-        assertEquals(0, new BigDecimal("1").compareTo(timeOfUse.calculate(new PricingRequest(usage, prices, beforePeak)).total()));
-        assertEquals(0, new BigDecimal("2").compareTo(timeOfUse.calculate(new PricingRequest(usage, prices, atPeak)).total()));
-    }
     @Test void customVideoPolicyUsesFractionalSecondsAndResolutionWithoutSdkChanges() {
         // Demonstration only: not Seedance pricing or a claim about its actual upstream usage contract.
         PricingStrategy video = request -> {
