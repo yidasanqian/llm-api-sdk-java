@@ -36,14 +36,42 @@ Streaming additionally needs protocol-specific confirmation and termination sema
 
 Built-in streaming parsing uses the supplied `UsageParser` mapper and its JSON read constraints. Anthropic state retains only supported numeric token/cache/TTL counters and aggregates iteration counters before storage. Extra provider usage fields require a stream decoder; arbitrary JSON fields are not accumulated across events.
 
-## Video usage and pricing
+## Usage pricing
 
 `PricingStrategy.calculate(PricingRequest)` is the common boundary. Its input contains `Usage`, a `PriceSpec` and a `PricingContext`; its output is `CostBreakdown`. The host selects the billable instant (for example request acceptance or task completion) and time zone. Strategies never read the system clock or fetch prices.
 
-- **Time-of-use:** a strategy selects a caller-provided rate card from `context.billableAt()` in `context.zoneId()`, then delegates token/meter arithmetic to the built-in strategy. Define interval boundaries and the billable instant in the host's tariff contract.
+## Peak and off-peak pricing
+
+`PeakOffPeakPricingStrategy` selects a complete rate card before delegating to a pricing strategy such as `TokenPricingStrategy`. Pass the peak card in `PricingRequest` and the off-peak card to the strategy constructor. Both cards must have the same currency. The selected card supplies all rates and context tiers for the calculation.
+
+A request uses the peak card when its billable instant, converted to the context's time zone, falls on a configured peak weekday, outside the supplied holiday dates and within a peak window. A window includes its start and excludes its end. An end of `00:00` means the end of that local date. Split a window such as `22:00–02:00` into `22:00–00:00` and `00:00–02:00`. Each segment follows its own date's weekday and holiday rules.
+
+DeepSeek uses Beijing time. Monday through Friday, `09:00–12:00` and `14:00–18:00` are peak windows. Weekends and Chinese public holidays are off-peak all day, and off-peak rates are half the peak rates. This example uses the published `deepseek-flash` rates in CNY per million tokens. The host supplies normalized upstream `usage`, a `billableAt` instant and the applicable `chinesePublicHolidays` as a `Set<LocalDate>`. Keep both cards and the holiday dates current with the provider's tariff. [DeepSeek pricing](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+
+```java
+var cny = Currency.getInstance("CNY");
+var peak = new PriceSpec(cny, Map.of(
+    UsageDimensions.CACHE_READ_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("0.04")),
+    UsageDimensions.INPUT_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("2")),
+    UsageDimensions.OUTPUT_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("8"))));
+var offPeak = new PriceSpec(cny, Map.of(
+    UsageDimensions.CACHE_READ_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("0.02")),
+    UsageDimensions.INPUT_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("1")),
+    UsageDimensions.OUTPUT_TOKENS, UnitPrice.perMillionTokens(new BigDecimal("4"))));
+var strategy = new PeakOffPeakPricingStrategy(
+    new TokenPricingStrategy(), offPeak, EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
+    List.of(new PeakWindow(LocalTime.of(9, 0), LocalTime.NOON),
+            new PeakWindow(LocalTime.of(14, 0), LocalTime.of(18, 0))),
+    chinesePublicHolidays);
+var context = new PricingContext(billableAt, ZoneId.of("Asia/Shanghai"));
+var cost = strategy.calculate(new PricingRequest(usage, peak, context));
+```
+
+## Video usage and pricing
+
 - **Seedance:** `Protocol.SEEDANCE_VIDEO` has a built-in succeeded-only usage decoder and `SeedanceVideoPricingStrategy`. It bills actual output tokens with six caller-supplied rates selected by final resolution and an explicit `has_video_input` pricing attribute. See [Seedance video tasks](seedance-video.md). Task persistence, polling and settlement remain host-owned.
 - **Custom video:** a decoder can emit `video_seconds`, quantity `2.5`, unit `second`, with attributes such as `resolution=1080p`. A strategy selects the explicit rate from those attributes and delegates to `MeteredPricingStrategy`. Integer-only token counters do not limit video measurements.
 - **Different units:** the same meter can be priced per second, per frame or per pixel only when its usage unit matches the selected rate. Conversion requires an explicit caller/provider contract; the SDK does not infer it.
 - **Currencies:** each price specification and result has one currency. FX remains an explicit host operation.
 
-The pricing tests demonstrate a peak/off-peak boundary, a fractional-duration custom video charge and the Seedance six-tier output-token calculation using invented rates. Provider prices and rate changes are never embedded in SDK code.
+The pricing tests demonstrate a fractional-duration custom video charge and the Seedance six-tier output-token calculation using invented rates.
