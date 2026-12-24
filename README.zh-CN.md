@@ -105,7 +105,7 @@ try (var client = LlmClient.builder().build()) {
 
 每次订阅都会发起一个新请求。不要为了分别获取 usage 和响应内容而订阅两次，应使用 `CallOptions.completionListener`。原始响应和事件回调返回 `Mono<Void>`，SDK 等待回调完成后再向下游转发。回调中不能执行阻塞操作。SDK 保留有界的 usage 和转换状态，是否保留完整响应记录由宿主决定。
 
-`idleTimeout` 限制相邻可观察 SSE 事件之间的时间，包含原始事件回调和等待下游消费的时间。对于 JSON 请求，它限制整个响应及原始响应回调的总时间。该配置不是单纯的 socket 读取超时，设置时应考虑慢消费者。
+`idleTimeout` 默认为 10 分钟。SSE 请求按相邻可观察事件之间的时间计时，包含原始事件回调和等待下游消费的时间。JSON 请求按整个响应及原始响应回调的总时间计时。
 
 `CallOutcome.COMPLETED` 表示 HTTP/SSE 传输正常完成，不代表模型业务调用成功。协议可能在 HTTP 200 的响应体或事件中报告错误。应用业务策略前，应检查原始内容或协议错误转换结果。SDK 自建的传输客户端会关闭 Reactor Netty 的连接重置自动重试；注入 `WebClient` 时，其过滤器、重试和连接器配置由调用方负责。
 

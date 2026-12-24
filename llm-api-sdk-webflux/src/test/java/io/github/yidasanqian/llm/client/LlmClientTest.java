@@ -4,6 +4,8 @@ import io.github.yidasanqian.llm.protocol.Protocol;
 import io.github.yidasanqian.llm.usage.Usage;
 import io.github.yidasanqian.llm.usage.UsageParser;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.resources.ConnectionProvider;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -289,6 +292,38 @@ class LlmClientTest {
     }
 
     @Test
+    void defaultTimeoutAllowsSlowImageEdits() {
+        WebClient web = WebClient.builder().exchangeFunction(request -> Mono.delay(Duration.ofSeconds(90))
+                .thenReturn(ClientResponse.create(HttpStatus.OK).body("{}").build())).build();
+        LlmEndpoint endpoint = LlmEndpoint.builder(Protocol.OPENAI_IMAGES,
+                URI.create("https://example.com/v1/images/edits")).build();
+        try (LlmClient client = LlmClient.builder().webClient(web).build()) {
+            StepVerifier.withVirtualTime(() -> client.execute(new LlmRequest(endpoint, Map.of())))
+                    .expectSubscription()
+                    .expectNoEvent(Duration.ofSeconds(89))
+                    .thenAwait(Duration.ofSeconds(1))
+                    .expectNextMatches(response -> response.successful() && response.body().equals("{}"))
+                    .expectComplete()
+                    .verify(WAIT);
+        }
+    }
+
+    @Test
+    void defaultTimeoutStopsAnUnansweredRequestAfterTenMinutes() {
+        WebClient web = WebClient.builder().exchangeFunction(request -> Mono.never()).build();
+        LlmEndpoint endpoint = LlmEndpoint.builder(Protocol.OPENAI_CHAT,
+                URI.create("https://example.com/v1/chat/completions")).build();
+        try (LlmClient client = LlmClient.builder().webClient(web).build()) {
+            StepVerifier.withVirtualTime(() -> client.execute(new LlmRequest(endpoint, Map.of())))
+                    .expectSubscription()
+                    .expectNoEvent(Duration.ofSeconds(599))
+                    .thenAwait(Duration.ofSeconds(1))
+                    .expectError(TimeoutException.class)
+                    .verify(WAIT);
+        }
+    }
+
+    @Test
     void usageAlreadyReceivedSurvivesReadTimeout() {
         AtomicReference<CallCompletion> completion = new AtomicReference<>();
         DisposableServer server = HttpServer.create().host("127.0.0.1").port(0).handle((req, res) ->
@@ -297,7 +332,7 @@ class LlmClientTest {
         try (LlmClient client = LlmClient.builder().idleTimeout(Duration.ofMillis(300)).build()) {
             CallOptions options = CallOptions.builder().completionListener(completion::set).build();
             StepVerifier.create(client.stream(new LlmRequest(endpoint(server), Map.of(), options)))
-                    .expectNextCount(2).expectError(java.util.concurrent.TimeoutException.class).verify(WAIT);
+                    .expectNextCount(2).expectError(TimeoutException.class).verify(WAIT);
             assertThat(completion.get().outcome()).isEqualTo(CallOutcome.ERROR);
             assertThat(completion.get().usage()).isPresent();
         } finally { server.disposeNow(); }

@@ -300,7 +300,7 @@ public final class LlmClient implements AutoCloseable {
         private WebClient webClient;
         private UsageParser usageParser;
         private JsonMapper mapper = JsonMapper.builder().build();
-        private Duration idleTimeout = Duration.ofSeconds(60);
+        private Duration idleTimeout = Duration.ofMinutes(10);
         private int maxConnections = 100;
         private int maxInMemorySize = 16 * 1024 * 1024;
         private Builder() { }
@@ -311,7 +311,7 @@ public final class LlmClient implements AutoCloseable {
         /**
          * Limits the interval between observable SSE events, including hook execution and downstream
          * backpressure waits. For JSON calls this limits the entire response and raw-response hook.
-         * This is not a socket-read-only timeout.
+         * Defaults to ten minutes.
          */
         public Builder idleTimeout(Duration value) {
             if (Objects.requireNonNull(value, "idleTimeout").isZero() || value.isNegative())

@@ -105,7 +105,7 @@ try (var client = LlmClient.builder().build()) {
 
 Each subscription is a new request. Do not subscribe twice to separately obtain usage and payload; use `CallOptions.completionListener`. Raw response/event handlers return `Mono<Void>` and are awaited before forwarding. Hooks must not block. The SDK retains bounded usage/mapper state; the host decides whether to retain full transcripts.
 
-`idleTimeout` measures the interval between observable SSE events, including time spent in raw hooks and waiting for downstream demand. For JSON calls it limits the entire response and raw-response hook. It is not a socket-read-only timeout; account for slow consumers when choosing the value.
+`idleTimeout` defaults to 10 minutes. It measures the interval between observable SSE events, including time spent in raw hooks and waiting for downstream demand. For JSON calls it limits the entire response and raw-response hook.
 
 `CallOutcome.COMPLETED` means the HTTP/SSE transport finished normally; it does not classify model-level success. A protocol can report an error inside an HTTP 200 body/event. Inspect the original payload or protocol error conversion separately before applying business policy. SDK-created transports disable Reactor Netty's automatic connection-reset retry. When injecting a `WebClient`, its filters, retries and connector configuration remain the caller's responsibility.
 
