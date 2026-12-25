@@ -1,5 +1,6 @@
 package example;
 
+import io.github.yidasanqian.llm.bridge.BridgeRequestOptions;
 import io.github.yidasanqian.llm.bridge.ProtocolBridge;
 import io.github.yidasanqian.llm.client.CallCompletion;
 import io.github.yidasanqian.llm.client.CallOptions;
@@ -24,51 +25,117 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static io.github.yidasanqian.llm.usage.UsageDimensions.CACHE_READ_TOKENS;
+import static io.github.yidasanqian.llm.usage.UsageDimensions.CACHE_WRITE_TOKENS;
 import static io.github.yidasanqian.llm.usage.UsageDimensions.INPUT_TOKENS;
 import static io.github.yidasanqian.llm.usage.UsageDimensions.OUTPUT_TOKENS;
+import static io.github.yidasanqian.llm.usage.UsageDimensions.TIER_BASIS_TOKENS;
 
-/** Manual, billable verification. Never invoked by tests or CI. */
+    /** Manual, potentially billable verification. Never invoked by tests or CI. */
 public final class LiveProtocolVerification {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(90);
+    private static final int OUTPUT_LIMIT = 512;
     private static final String PROMPT = "只回复OK";
+    private static final List<Protocol> PROTOCOLS = List.of(Protocol.OPENAI_CHAT, Protocol.OPENAI_RESPONSES,
+            Protocol.ANTHROPIC_MESSAGES, Protocol.GEMINI);
 
     private LiveProtocolVerification() { }
 
     public static void main(String[] args) {
-        int failures = 0;
+        int failures;
         try {
-            var cases = cases(args);
-            var endpoints = endpoints(cases);
-            try (var client = LlmClient.builder().idleTimeout(CALL_TIMEOUT).build()) {
-                for (var test : cases) {
-                    try {
-                        System.out.println(verify(client, test, endpoints.get(test.upstream()))
-                                .block(CALL_TIMEOUT));
-                    } catch (RuntimeException error) {
-                        failures++;
-                        System.out.println("case=" + test.id() + " result=FAIL reason=" + safeReason(error));
-                    }
-                }
-            }
-            System.out.println("cases=" + cases.size() + " passed=" + (cases.size() - failures)
-                    + " failed=" + failures);
+            failures = args.length > 0 && "cache".equals(args[0])
+                    ? verifyCache(routeCase(args), System::getenv)
+                    : verifyCases(cases(args), System::getenv);
         } catch (RuntimeException error) {
-            failures++;
+            failures = 1;
             System.out.println("configuration=FAIL reason=" + safeReason(error));
         }
         if (failures > 0) System.exit(1);
     }
 
+    private static int verifyCases(List<TestCase> cases, Function<String, String> environment) {
+        Map<TestCase, LlmEndpoint> endpoints = new LinkedHashMap<>();
+        // Resolve the entire selection before making any potentially billable request.
+        for (TestCase test : cases) endpoints.put(test, endpoint(test, environment));
+        int failures = 0;
+        try (var client = LlmClient.builder().idleTimeout(CALL_TIMEOUT).build()) {
+            for (var entry : endpoints.entrySet()) {
+                TestCase test = entry.getKey();
+                LlmEndpoint target = entry.getValue();
+                try {
+                    Result result = verify(client, test, target, PROMPT, false);
+                    System.out.println(label(test, target) + " status=" + result.statusCode()
+                            + " inputTokens=" + result.inputTokens() + " outputTokens=" + result.outputTokens()
+                            + " text=true terminal=true rawUsage=true result=PASS");
+                } catch (RuntimeException error) {
+                    failures++;
+                    System.out.println(label(test, target) + " result=FAIL reason=" + safeReason(error));
+                }
+            }
+        }
+        System.out.println("cases=" + cases.size() + " passed=" + (cases.size() - failures) + " failed=" + failures);
+        return failures;
+    }
+
+    static int verifyCache(TestCase test, Function<String, String> environment) {
+        String minimum = requiredEnv(environment, "LLM_TEST_CACHE_MINIMUM_TOKENS");
+        if ("unsupported".equalsIgnoreCase(minimum)) {
+            System.out.println("case=" + test.id() + " cacheRead=UNSUPPORTED result=SKIP");
+            return 0;
+        }
+        int minimumTokens = positiveTokenCount(minimum);
+        int prefixTokens = positiveTokenCount(requiredEnv(environment, "LLM_TEST_CACHE_PREFIX_TOKENS"));
+        require(prefixTokens > minimumTokens, "cache-prefix-must-exceed-target-model-minimum");
+        String prefix = requiredEnv(environment, "LLM_TEST_CACHE_PREFIX");
+        LlmEndpoint target = endpoint(test, environment);
+        try (var client = LlmClient.builder().idleTimeout(CALL_TIMEOUT).build()) {
+            Result warm = verify(client, test, target, cachePrompt(test, prefix, "A"), true);
+            require(warm.promptTokens() != null && warm.promptTokens() > minimumTokens,
+                    "reported-prompt-tokens-do-not-exceed-cache-minimum");
+            Result replay = verify(client, test, target, cachePrompt(test, prefix, "B"), true);
+            require(replay.promptTokens() != null && replay.promptTokens() > minimumTokens,
+                    "reported-prompt-tokens-do-not-exceed-cache-minimum");
+            System.out.println(label(test, target) + " cacheRead=" + cacheReadStatus(replay.cacheReadTokens())
+                    + " warmReadTokens=" + printableCount(warm.cacheReadTokens()) + " warmWriteTokens=" + printableCount(warm.cacheWriteTokens())
+                    + " replayReadTokens=" + printableCount(replay.cacheReadTokens()) + " replayWriteTokens=" + printableCount(replay.cacheWriteTokens())
+                    + " result=PASS");
+            return 0;
+        } catch (RuntimeException error) {
+            System.out.println(label(test, target) + " result=FAIL reason=" + safeReason(error));
+            return 1;
+        }
+    }
+
+    private static int positiveTokenCount(String text) {
+        int tokens = Integer.parseInt(text);
+        require(tokens > 0, "cache-token-count-must-be-positive");
+        return tokens;
+    }
+
+    static String cachePrompt(TestCase test, String prefix, String suffix) {
+        // The automatic Messages breakpoint includes the final cacheable content block.
+        String tail = Protocol.ANTHROPIC_MESSAGES.equals(test.upstream()) ? "" : "（场景" + suffix + "）";
+        return prefix + "\n\n" + PROMPT + tail;
+    }
+
+    private static String label(TestCase test, LlmEndpoint endpoint) {
+        String model = endpoint.model();
+        String safeModel = model.matches("[a-zA-Z0-9._:/@-]{1,200}") ? model : "configured-model";
+        return "case=" + test.id() + " targetModel=" + safeModel + " targetHost=" + endpoint.uri().getHost();
+    }
+
     private static String safeReason(RuntimeException error) {
-        // Provider errors may contain credentials or echoed request data. Print no causes.
         return error instanceof VerificationFailure ? error.getMessage() : error.getClass().getSimpleName();
     }
 
-    private static Mono<String> verify(LlmClient client, TestCase test, LlmEndpoint endpoint) {
+    private static Result verify(LlmClient client, TestCase test, LlmEndpoint endpoint,
+                                 String prompt, boolean cache) {
         var bridge = new ProtocolBridge(test.client(), test.upstream());
         var upstream = new ProtocolProbe(test.upstream());
         var converted = new ProtocolProbe(test.client());
@@ -78,7 +145,17 @@ public final class LiveProtocolVerification {
                     upstream.event(event);
                     return Mono.empty();
                 }).build();
-        var request = new LlmRequest(endpoint, bridge.mapRequest(requestBody(test.client()), test.stream()), options);
+        Map<String, Object> sourceBody = requestBody(test.client(), prompt);
+        boolean legacyAnthropicCache = cache && test.client().equals(Protocol.OPENAI_CHAT)
+                && test.upstream().equals(Protocol.ANTHROPIC_MESSAGES);
+        if (legacyAnthropicCache) {
+            sourceBody = new LinkedHashMap<>(sourceBody);
+            sourceBody.put("prompt_cache_key", "live-cache-verification");
+        }
+        BridgeRequestOptions bridgeOptions = new BridgeRequestOptions(
+                cache && test.upstream().equals(Protocol.ANTHROPIC_MESSAGES) && !legacyAnthropicCache);
+        var request = new LlmRequest(endpoint,
+                bridge.mapRequest(sourceBody, test.stream(), bridgeOptions), options);
         Mono<Void> consumed;
         if (test.stream()) {
             var raw = client.stream(request).<SseEvent<String>>handle((event, sink) -> {
@@ -98,50 +175,48 @@ public final class LiveProtocolVerification {
                 converted.response(bridge.mapResponse(response.body()));
             }).then();
         }
-        return consumed.then(Mono.fromSupplier(() -> {
-            upstream.verify();
-            converted.verify();
-            var finished = completion.get();
-            require(finished != null && finished.outcome() == CallOutcome.COMPLETED, "transport-not-completed");
-            Usage usage = finished.usage().orElseThrow(() -> new VerificationFailure("raw-upstream-usage-missing"));
-            require(usage.token(INPUT_TOKENS) != null && usage.token(OUTPUT_TOKENS) != null,
-                    "raw-upstream-token-meters-missing");
-            return "case=" + test.id() + " status=" + finished.statusCode()
-                    + " inputTokens=" + usage.token(INPUT_TOKENS) + " outputTokens=" + usage.token(OUTPUT_TOKENS)
-                    + " text=true terminal=true rawUsage=true result=PASS";
-        }));
+        consumed.block(CALL_TIMEOUT);
+        upstream.verify();
+        converted.verify();
+        CallCompletion finished = completion.get();
+        require(finished != null && finished.outcome() == CallOutcome.COMPLETED, "transport-not-completed");
+        Usage usage = finished.usage().orElseThrow(() -> new VerificationFailure("raw-upstream-usage-missing"));
+        Long inputTokens = usage.token(INPUT_TOKENS);
+        Long outputTokens = usage.token(OUTPUT_TOKENS);
+        require(inputTokens != null && outputTokens != null, "raw-upstream-token-meters-missing");
+        return new Result(finished.statusCode(), inputTokens, outputTokens, usage.token(TIER_BASIS_TOKENS),
+                usage.token(CACHE_READ_TOKENS), usage.token(CACHE_WRITE_TOKENS));
     }
 
-    private static Map<String, Object> requestBody(Protocol protocol) {
+    private static Map<String, Object> requestBody(Protocol protocol, String prompt) {
         if (protocol.equals(Protocol.GEMINI)) {
-            return Map.of("contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", PROMPT)))),
-                    "generationConfig", Map.of("maxOutputTokens", 512));
+            return Map.of("contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", prompt)))),
+                    "generationConfig", Map.of("maxOutputTokens", OUTPUT_LIMIT));
         }
         if (protocol.equals(Protocol.OPENAI_RESPONSES)) {
-            return Map.of("input", PROMPT, "max_output_tokens", 512);
+            return Map.of("input", prompt, "max_output_tokens", OUTPUT_LIMIT);
         }
         String tokenLimit = protocol.equals(Protocol.OPENAI_CHAT) ? "max_completion_tokens" : "max_tokens";
-        return Map.of("messages", List.of(Map.of("role", "user", "content", PROMPT)), tokenLimit, 512);
+        return Map.of("messages", List.of(Map.of("role", "user", "content", prompt)), tokenLimit, OUTPUT_LIMIT);
     }
 
-    private static List<TestCase> cases(String[] args) {
-        require(args.length <= 1, "use-all-native-only-or-bridge-only");
+    static List<TestCase> cases(String[] args) {
+        if (args.length > 0 && "route".equals(args[0])) return List.of(routeCase(args));
         String mode = args.length == 0 ? "all" : args[0];
-        require(List.of("all", "native-only", "bridge-only").contains(mode), "use-all-native-only-or-bridge-only");
-        var cases = new ArrayList<TestCase>();
-        if (!mode.equals("bridge-only")) {
-            for (var protocol : List.of(Protocol.OPENAI_CHAT, Protocol.OPENAI_RESPONSES,
-                    Protocol.ANTHROPIC_MESSAGES, Protocol.GEMINI)) {
-                addCases(cases, protocol, protocol);
+        require(args.length <= 1 && List.of("all", "native-only", "bridge-only").contains(mode),
+                "use-all-native-only-bridge-only-route-or-cache");
+        var result = new ArrayList<TestCase>();
+        if (!"bridge-only".equals(mode)) {
+            for (Protocol protocol : PROTOCOLS) addCases(result, protocol, protocol);
+        }
+        if (!"native-only".equals(mode)) {
+            for (Protocol client : PROTOCOLS) {
+                for (Protocol upstream : PROTOCOLS) {
+                    if (!client.equals(upstream)) addCases(result, client, upstream);
+                }
             }
         }
-        if (!mode.equals("native-only")) {
-            addCases(cases, Protocol.OPENAI_CHAT, Protocol.OPENAI_RESPONSES);
-            addCases(cases, Protocol.OPENAI_CHAT, Protocol.ANTHROPIC_MESSAGES);
-            addCases(cases, Protocol.ANTHROPIC_MESSAGES, Protocol.OPENAI_RESPONSES);
-            addCases(cases, Protocol.ANTHROPIC_MESSAGES, Protocol.OPENAI_CHAT);
-        }
-        return cases;
+        return List.copyOf(result);
     }
 
     private static void addCases(List<TestCase> cases, Protocol client, Protocol upstream) {
@@ -149,53 +224,86 @@ public final class LiveProtocolVerification {
         cases.add(new TestCase(client, upstream, true));
     }
 
-    private static Map<Protocol, LlmEndpoint> endpoints(List<TestCase> cases) {
-        URI root = URI.create(requiredEnv("LLM_TEST_BASE_URL"));
+    static LlmEndpoint endpoint(TestCase test, Function<String, String> environment) {
+        String route = protocolKey(test.client()) + "_TO_" + protocolKey(test.upstream());
+        String target = protocolKey(test.upstream());
+        String rootValue = firstConfigured(environment.apply("LLM_TEST_BASE_URL_" + route),
+                environment.apply("LLM_TEST_" + target + "_BASE_URL"), environment.apply("LLM_TEST_BASE_URL"));
+        require(rootValue != null, "missing-base-url-for-" + route);
+        URI root = URI.create(rootValue);
         require(("http".equalsIgnoreCase(root.getScheme()) || "https".equalsIgnoreCase(root.getScheme()))
                 && root.getHost() != null && root.getUserInfo() == null
                 && root.getQuery() == null && root.getFragment() == null, "invalid-base-url");
         String base = root.toString().replaceAll("/+$", "");
-        String key = requiredEnv("LLM_TEST_API_KEY");
-        var endpoints = new LinkedHashMap<Protocol, LlmEndpoint>();
-        for (var test : cases) {
-            Protocol protocol = test.upstream();
-            if (endpoints.containsKey(protocol)) continue;
-            String variable;
-            String path;
-            if (protocol.equals(Protocol.OPENAI_CHAT)) {
-                variable = "LLM_TEST_CHAT_MODEL";
-                path = "/v1/chat/completions";
-            } else if (protocol.equals(Protocol.OPENAI_RESPONSES)) {
-                variable = "LLM_TEST_RESPONSES_MODEL";
-                path = "/v1/responses";
-            } else if (protocol.equals(Protocol.ANTHROPIC_MESSAGES)) {
-                variable = "LLM_TEST_MESSAGES_MODEL";
-                path = "/v1/messages";
-            } else {
-                variable = "LLM_TEST_GEMINI_MODEL";
-                path = "/v1beta/models/" + modelPath(requiredEnv(variable)) + ":generateContent";
-            }
-            var builder = LlmEndpoint.builder(protocol, URI.create(base + path))
-                    .model(requiredEnv(variable)).apiKey(key);
-            if (protocol.equals(Protocol.GEMINI)) {
-                builder.streamUri(URI.create(base + path.replace(":generateContent", ":streamGenerateContent") + "?alt=sse"));
-            }
-            endpoints.put(protocol, builder.build());
+        String model = firstConfigured(environment.apply("LLM_TEST_MODEL_" + route),
+                environment.apply("LLM_TEST_" + target + "_MODEL"));
+        require(model != null, "missing-model-configuration-for-" + route);
+        String path = requestPath(test.upstream(), model);
+        String key = firstConfigured(environment.apply("LLM_TEST_API_KEY_" + route),
+                environment.apply("LLM_TEST_" + target + "_API_KEY"), environment.apply("LLM_TEST_API_KEY"));
+        require(key != null, "missing-api-key-for-" + route);
+        var builder = LlmEndpoint.builder(test.upstream(), URI.create(base + path)).model(model).apiKey(key);
+        if (test.upstream().equals(Protocol.GEMINI)) {
+            builder.streamUri(URI.create(base + path.replace(":generateContent", ":streamGenerateContent") + "?alt=sse"));
         }
-        return endpoints;
+        return builder.build();
+    }
+
+    private static String requestPath(Protocol protocol, String model) {
+        if (protocol.equals(Protocol.OPENAI_CHAT)) return "/v1/chat/completions";
+        if (protocol.equals(Protocol.OPENAI_RESPONSES)) return "/v1/responses";
+        if (protocol.equals(Protocol.ANTHROPIC_MESSAGES)) return "/v1/messages";
+        return "/v1beta/models/" + modelPath(model) + ":generateContent";
+    }
+
+    private static String protocolKey(Protocol protocol) {
+        if (protocol.equals(Protocol.OPENAI_CHAT)) return "CHAT";
+        if (protocol.equals(Protocol.OPENAI_RESPONSES)) return "RESPONSES";
+        if (protocol.equals(Protocol.ANTHROPIC_MESSAGES)) return "MESSAGES";
+        return "GEMINI";
     }
 
     private static String modelPath(String model) {
         return Stream.of(model.split("/", -1)).map(segment -> {
-            require(!segment.isBlank() && !segment.equals(".") && !segment.equals(".."), "invalid-gemini-model-path");
+            require(!segment.isBlank() && !segment.equals(".") && !segment.equals(".."), "invalid-model-path");
             return URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20");
         }).collect(Collectors.joining("/"));
     }
 
-    private static String requiredEnv(String name) {
-        String value = System.getenv(name);
+    private static String firstConfigured(String... candidates) {
+        return Stream.of(candidates).filter(value -> value != null && !value.isBlank()).findFirst().orElse(null);
+    }
+
+    private static String requiredEnv(Function<String, String> environment, String name) {
+        String value = environment.apply(name);
         require(value != null && !value.isBlank(), "missing-" + name);
         return value;
+    }
+
+    private static TestCase routeCase(String[] args) {
+        require(args.length == 3, "provide-client:upstream-and-json-or-sse");
+        String[] pair = args[1].split(":", -1);
+        require(pair.length == 2 && List.of("json", "sse").contains(args[2]), "invalid-live-route");
+        return new TestCase(protocol(pair[0]), protocol(pair[1]), "sse".equals(args[2]));
+    }
+
+    private static Protocol protocol(String name) {
+        return switch (name) {
+            case "openai-chat" -> Protocol.OPENAI_CHAT;
+            case "openai-responses" -> Protocol.OPENAI_RESPONSES;
+            case "anthropic-messages" -> Protocol.ANTHROPIC_MESSAGES;
+            case "gemini" -> Protocol.GEMINI;
+            default -> throw new VerificationFailure("unsupported-protocol-name");
+        };
+    }
+
+    static String cacheReadStatus(Long cacheReadTokens) {
+        if (cacheReadTokens == null) return "COUNTER_MISSING";
+        return cacheReadTokens > 0 ? "HIT" : "NOT_OBSERVED";
+    }
+
+    private static String printableCount(Long count) {
+        return count == null ? "COUNTER_MISSING" : Long.toString(count);
     }
 
     private static void requireSuccessfulHttp(int status) {
@@ -206,9 +314,12 @@ public final class LiveProtocolVerification {
         if (!condition) throw new VerificationFailure(reason);
     }
 
-    private record TestCase(Protocol client, Protocol upstream, boolean stream) {
+    record TestCase(Protocol client, Protocol upstream, boolean stream) {
         String id() { return client.id() + "->" + upstream.id() + "/" + (stream ? "sse" : "json"); }
     }
+
+    private record Result(int statusCode, long inputTokens, long outputTokens, Long promptTokens,
+                          Long cacheReadTokens, Long cacheWriteTokens) { }
 
     private static final class VerificationFailure extends RuntimeException {
         VerificationFailure(String reason) { super(reason); }
@@ -234,7 +345,6 @@ public final class LiveProtocolVerification {
             if (data == null || data.isBlank()) return;
             if ("[DONE]".equals(data.trim())) {
                 if (protocol.equals(Protocol.OPENAI_CHAT)) terminal = true;
-                // Responses may contain this non-authoritative marker before response.completed.
                 if (protocol.equals(Protocol.OPENAI_CHAT) || protocol.equals(Protocol.OPENAI_RESPONSES)) return;
             }
             JsonNode root = parse(data);

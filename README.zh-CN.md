@@ -125,11 +125,7 @@ var clientEvents = bridge.mapStream(rawUpstreamEvents, requestId);
 | 客户端协议 | 上游协议 | 内置支持 |
 | --- | --- | --- |
 | 相同协议 | 相同协议 | 透传 |
-| Chat | Responses | 请求、JSON/SSE 响应和错误转换 |
-| Chat | Anthropic Messages | 请求、JSON/SSE 响应和错误转换 |
-| Anthropic Messages | Responses | 请求、JSON/SSE 响应和错误转换 |
-| Anthropic Messages | Chat | 请求、JSON/SSE 响应和错误转换 |
-| Gemini | Chat 或其他协议 | 提供社区扩展接口，尚无内置转换器 |
+| Chat、Responses、Messages、Gemini 中任一协议 | 其余三种协议中任一协议 | 请求、JSON/SSE 响应和错误转换 |
 
 原生客户端还支持 Gemini、embeddings、rerank 和 Seedance 视频任务 JSON。这不代表任意协议间都能无损转换。抽取的转换器保留了既有字段支持范围和降级行为，详见[转换限制](docs/protocols.md)。
 

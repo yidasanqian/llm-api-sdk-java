@@ -125,11 +125,7 @@ var clientEvents = bridge.mapStream(rawUpstreamEvents, requestId);
 | Client protocol | Upstream protocol | Built-in |
 | --- | --- | --- |
 | Same protocol | Same protocol | Pass-through |
-| Chat | Responses | Request, JSON/SSE response and errors |
-| Chat | Anthropic Messages | Request, JSON/SSE response and errors |
-| Anthropic Messages | Responses | Request, JSON/SSE response and errors |
-| Anthropic Messages | Chat | Request, JSON/SSE response and errors |
-| Gemini | Chat or another protocol | Community extension point; no built-in converter |
+| Any of Chat, Responses, Messages and Gemini | Any of the other three | Request, JSON/SSE response and errors |
 
 The native client also supports Gemini, embeddings, rerank and Seedance video task JSON. These are not promises of arbitrary lossless conversion. The extracted converters retain their existing supported fields and downgrade behavior; review [conversion limitations](docs/protocols.md).
 

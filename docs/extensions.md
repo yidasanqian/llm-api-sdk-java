@@ -10,13 +10,12 @@ Implement `ProtocolAdapter` for one **client -> upstream** pair. Its five operat
 
 ```java
 var registry = ProtocolAdapterRegistry.builder()
-    .builtins()
     .register(Protocol.GEMINI, Protocol.OPENAI_CHAT, new GeminiToChatAdapter())
     .build();
 var bridge = new ProtocolBridge(Protocol.GEMINI, Protocol.OPENAI_CHAT, registry);
 ```
 
-`GeminiToChatAdapter` is the contributor's implementation, not a bundled production converter. The registry rejects duplicate registrations. Same-protocol conversion is pass-through. A host can start with an empty registry to choose a different adapter for a built-in pair.
+All 12 directional pairs among OpenAI Chat, OpenAI Responses, Anthropic Messages and Gemini have built-in adapters. To supply your own adapter for a built-in pair, omit `.builtins()` and register the pair in an empty registry as shown. For a new protocol, call `.builtins()` and register a pair with a distinct `Protocol.of(...)` value. Duplicate registrations remain errors. Same-protocol conversion is pass-through.
 
 Contributor tests must cover:
 
