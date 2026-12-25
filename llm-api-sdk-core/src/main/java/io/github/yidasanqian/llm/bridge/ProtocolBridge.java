@@ -1,5 +1,6 @@
 package io.github.yidasanqian.llm.bridge;
 
+import io.github.yidasanqian.llm.error.ProtocolConversionException;
 import io.github.yidasanqian.llm.protocol.Protocol;
 import io.github.yidasanqian.llm.protocol.SseEvent;
 import reactor.core.publisher.Flux;
@@ -34,8 +35,25 @@ public final class ProtocolBridge {
 
     /** Maps the payload; the transport must then assign the actual upstream model. */
     public Map<String, Object> mapRequest(Map<String, Object> request, boolean stream) {
+        return mapRequest(request, stream, BridgeRequestOptions.DEFAULT);
+    }
+
+    /** Maps with explicit per-call options while preserving the two-argument entry point. */
+    public Map<String, Object> mapRequest(
+            Map<String, Object> request, boolean stream, BridgeRequestOptions options) {
         Objects.requireNonNull(request, "request");
-        return adapter == null ? new LinkedHashMap<>(request) : adapter.mapRequest(request, stream);
+        Objects.requireNonNull(options, "options");
+        if (options.anthropicPromptCaching() && !Protocol.ANTHROPIC_MESSAGES.equals(upstreamProtocol)) {
+            throw ProtocolConversionException.badRequest(
+                    "Anthropic prompt caching requires the Anthropic Messages upstream protocol.");
+        }
+        Map<String, Object> mapped = adapter == null
+                ? new LinkedHashMap<>(request) : adapter.mapRequest(request, stream);
+        if (options.anthropicPromptCaching() && !mapped.containsKey("cache_control")) {
+            mapped = new LinkedHashMap<>(mapped);
+            mapped.put("cache_control", Map.of("type", "ephemeral"));
+        }
+        return mapped;
     }
 
     public String mapResponse(String responseBody) {

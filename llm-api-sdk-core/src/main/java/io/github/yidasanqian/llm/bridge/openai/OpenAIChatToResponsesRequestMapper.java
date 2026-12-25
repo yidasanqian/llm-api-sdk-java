@@ -44,7 +44,7 @@ public class OpenAIChatToResponsesRequestMapper {
             "messages", TOOLS, TOOL_CHOICE, STREAM,
             "stream_options", "n", "logprobs", "top_logprobs", "logit_bias",
             "presence_penalty", "frequency_penalty", "seed", "user", "stop",
-            "max_tokens", "max_completion_tokens", "response_format", "model", STORE
+            "max_tokens", "max_completion_tokens", "response_format", "reasoning_effort", "model", STORE
     );
 
     /**
@@ -79,6 +79,9 @@ public class OpenAIChatToResponsesRequestMapper {
 
         // 6. response_format -> text.format
         mapResponseFormat(chatRequest.get("response_format"), responsesRequest);
+        if (chatRequest.get("reasoning_effort") != null) {
+            responsesRequest.put("reasoning", Map.of("effort", chatRequest.get("reasoning_effort")));
+        }
 
         // 7. 透传其余兼容字段
         copyRemainingFields(chatRequest, responsesRequest);
@@ -521,8 +524,14 @@ public class OpenAIChatToResponsesRequestMapper {
      * response_format -> text.format（Responses API 的格式配置位于 text.format 下）。
      */
     private void mapResponseFormat(Object responseFormat, Map<String, Object> target) {
-        if (responseFormat == null) {
-            return;
+        if (!(responseFormat instanceof Map<?, ?> format)) return;
+        if ("json_schema".equals(format.get("type")) && format.get("json_schema") instanceof Map<?, ?> schema) {
+            Map<String, Object> flattened = new LinkedHashMap<>();
+            flattened.put("type", "json_schema");
+            for (String field : List.of("name", "description", "schema", "strict")) {
+                copyIfPresent(schema, flattened, field);
+            }
+            responseFormat = flattened;
         }
         Map<String, Object> text = new LinkedHashMap<>();
         text.put("format", responseFormat);

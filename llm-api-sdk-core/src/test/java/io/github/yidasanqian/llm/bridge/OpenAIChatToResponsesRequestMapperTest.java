@@ -617,7 +617,7 @@ class OpenAIChatToResponsesRequestMapperTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> text = (Map<String, Object>) result.get("text");
         assertNotNull(text);
-        assertEquals(responseFormat, text.get("format"));
+        assertEquals(Map.of("type", "json_object"), text.get("format"));
     }
 
     // ─────────────────────────── 字段过滤和透传 ───────────────────────────

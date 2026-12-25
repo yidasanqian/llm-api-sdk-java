@@ -13,9 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ProtocolAdapterRegistryTest {
     @Test
-    void thirdPartyGeminiChatAdapterCanBeRegisteredWithoutChangingBuiltins() {
+    void thirdPartyGeminiChatAdapterCanOwnAnExistingPairInACustomRegistry() {
         ProtocolAdapterRegistry registry = ProtocolAdapterRegistry.builder()
-                .builtins()
                 .register(Protocol.GEMINI, Protocol.OPENAI_CHAT, new CommunityGeminiChatAdapter())
                 .build();
         ProtocolBridge bridge = new ProtocolBridge(Protocol.of("gemini"), Protocol.of("openai-chat"), registry);
@@ -43,6 +42,8 @@ class ProtocolAdapterRegistryTest {
         ProtocolAdapterRegistry.Builder builder = ProtocolAdapterRegistry.builder().builtins();
         assertThrows(IllegalArgumentException.class, () -> builder.register(
                 Protocol.of("openai-chat"), Protocol.OPENAI_RESPONSES, new CommunityGeminiChatAdapter()));
+        assertThrows(IllegalArgumentException.class, () -> builder.register(
+                Protocol.GEMINI, Protocol.OPENAI_CHAT, new CommunityGeminiChatAdapter()));
     }
 
     @Test

@@ -42,6 +42,8 @@ public class AnthropicMessagesToOpenAIResponsesRequestMapper {
         mapTools(normalizedChatRequest.get(TOOLS), responsesRequest);
         mapToolChoice(normalizedChatRequest.get(TOOL_CHOICE), responsesRequest);
         normalizeMaxOutputTokens(normalizedChatRequest, responsesRequest);
+        mapReasoningEffort(normalizedChatRequest.get("reasoning_effort"), responsesRequest);
+        mapResponseFormat(normalizedChatRequest.get("response_format"), responsesRequest);
         return responsesRequest;
     }
 
@@ -198,7 +200,10 @@ public class AnthropicMessagesToOpenAIResponsesRequestMapper {
                     || "max_tokens".equals(key)
                     || "max_completion_tokens".equals(key)
                     || "output_config".equals(key)
-                    || "context_management".equals(key)) {
+                    || "context_management".equals(key)
+                    || "reasoning_effort".equals(key)
+                    || "response_format".equals(key)
+                    || "stop".equals(key)) {
                 continue;
             }
             target.put(key, entry.getValue());
@@ -266,6 +271,29 @@ public class AnthropicMessagesToOpenAIResponsesRequestMapper {
         if (maxTokens != null) {
             target.put("max_output_tokens", maxTokens);
         }
+    }
+
+    private void mapReasoningEffort(Object value, Map<String, Object> target) {
+        if (value == null) return;
+        target.put("reasoning", Map.of("effort", value));
+    }
+
+    private void mapResponseFormat(Object value, Map<String, Object> target) {
+        if (!(value instanceof Map<?, ?> format)) return;
+        String type = valueAsString(format.get("type"));
+        if ("json_object".equals(type)) {
+            target.put("text", Map.of("format", Map.of("type", "json_object")));
+            return;
+        }
+        if (!("json_schema".equals(type) && format.get("json_schema") instanceof Map<?, ?> definition)) {
+            throw ProtocolConversionException.badRequest("Unsupported response_format for OpenAI Responses.");
+        }
+        Map<String, Object> flattened = new LinkedHashMap<>();
+        flattened.put("type", "json_schema");
+        for (String key : List.of("name", "description", "strict", "schema")) {
+            if (definition.get(key) != null) flattened.put(key, definition.get(key));
+        }
+        target.put("text", Map.of("format", flattened));
     }
 
     private void copyIfPresent(Map<String, Object> source, Map<String, Object> target, String field) {

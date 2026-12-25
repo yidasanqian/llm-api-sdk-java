@@ -60,6 +60,8 @@ public class AnthropicMessagesToOpenAIChatRequestMapper {
         openAIRequest.put("messages", messages);
         openAIRequest.put(STREAM, stream);
         copyRemainingFields(anthropicRequest, openAIRequest);
+        Object maxTokens = openAIRequest.remove("max_tokens");
+        if (maxTokens != null) openAIRequest.putIfAbsent("max_completion_tokens", maxTokens);
         AnthropicRequestOptions.applyOutputConfig(anthropicRequest.get("output_config"), openAIRequest);
 
         Object tools = anthropicRequest.get(TOOLS);

@@ -62,7 +62,7 @@ class AnthropicMessagesToOpenAIResponsesRequestMapperTest {
 
         assertEquals("你是一个测试助手", result.get("instructions"));
         assertEquals("required", result.get("tool_choice"));
-        assertEquals(List.of("</answer>"), result.get("stop"));
+        assertFalse(result.containsKey("stop"));
         assertEquals(256, result.get("max_output_tokens"));
         assertEquals(Map.of("user_id", "cc-user-1", "session_id", "sess-1"), result.get("metadata"));
         assertFalse(result.containsKey("model"));
@@ -110,13 +110,15 @@ class AnthropicMessagesToOpenAIResponsesRequestMapperTest {
 
         assertFalse(result.containsKey("output_config"));
         assertFalse(result.containsKey("context_management"));
-        // effort is extracted to reasoning_effort in the intermediate Chat mapper result
-        // and then flows into the Responses request
-        assertEquals("medium", result.get("reasoning_effort"));
+        assertEquals(Map.of("effort", "medium"), result.get("reasoning"));
         @SuppressWarnings("unchecked")
-        Map<String, Object> responseFormat = (Map<String, Object>) result.get("response_format");
-        assertNotNull(responseFormat);
+        Map<String, Object> text = (Map<String, Object>) result.get("text");
+        assertNotNull(text);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> responseFormat = (Map<String, Object>) text.get("format");
         assertEquals("json_schema", responseFormat.get("type"));
+        assertEquals(schema, responseFormat.get("schema"));
+        assertFalse(responseFormat.containsKey("json_schema"));
     }
 
     @Test
