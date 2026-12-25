@@ -34,7 +34,10 @@ public class OpenAIResponsesToAnthropicResponseMapper implements BridgeStreamMap
             response.put("content", buildNonStreamContent(root.path("output")));
             response.put("stop_reason", determineStopReason(root));
             response.put("stop_sequence", null);
-            response.put("usage", buildUsage(root.path("usage")));
+            var usage = new OpenAiAnthropicUsage(false);
+            usage.update(root.get("usage"));
+            var counters = usage.counters();
+            if (!counters.isEmpty()) response.put("usage", counters);
             return objectMapper.writeValueAsString(response);
         } catch (JacksonException e) {
             throw ProtocolConversionException.of(
@@ -154,7 +157,7 @@ public class OpenAIResponsesToAnthropicResponseMapper implements BridgeStreamMap
         if (state.messageId == null || state.messageId.isBlank()) {
             state.messageId = resolveAnthropicMessageId(responseNode);
         }
-        updateUsage(responseNode.path("usage"), state);
+        state.usage.update(responseNode.path("usage"));
     }
 
     private void ensureMessageStart(StreamState state, List<SseEvent<String>> events) throws JacksonException {
@@ -173,10 +176,8 @@ public class OpenAIResponsesToAnthropicResponseMapper implements BridgeStreamMap
         message.putNull("stop_reason");
         message.putNull("stop_sequence");
 
-        ObjectNode usage = objectMapper.createObjectNode();
-        usage.put("input_tokens", 0);
-        usage.put("output_tokens", 0);
-        message.set("usage", usage);
+        var usage = state.usage.counters();
+        if (!usage.isEmpty()) message.set("usage", objectMapper.valueToTree(usage));
 
         event.set("message", message);
         events.add(new AnthropicSseEvent("message_start", objectMapper.writeValueAsString(event)).toSseEvent());
@@ -391,21 +392,6 @@ public class OpenAIResponsesToAnthropicResponseMapper implements BridgeStreamMap
         toolState.name = textOrDefault(itemNode.get("name"), toolState.name);
     }
 
-    private void updateUsage(JsonNode usageNode, StreamState state) {
-        if (usageNode == null || usageNode.isMissingNode() || usageNode.isNull()) {
-            return;
-        }
-        state.inputTokens = usageNode.path("input_tokens").asLong(state.inputTokens);
-        state.outputTokens = usageNode.path("output_tokens").asLong(state.outputTokens);
-        JsonNode inputDetails = usageNode.path("input_tokens_details");
-        if (inputDetails.hasNonNull("cached_tokens")) {
-            state.cacheReadInputTokens = inputDetails.get("cached_tokens").asLong(0);
-        }
-        if (inputDetails.hasNonNull("cache_write_tokens")) {
-            state.cacheCreationInputTokens = inputDetails.get("cache_write_tokens").asLong(0);
-        }
-    }
-
     private List<SseEvent<String>> buildStopEvents(StreamState state) {
         if (!state.messageStarted || state.completed) {
             return List.of();
@@ -438,12 +424,8 @@ public class OpenAIResponsesToAnthropicResponseMapper implements BridgeStreamMap
             delta.putNull("stop_sequence");
             deltaEvent.set("delta", delta);
 
-            ObjectNode usage = objectMapper.createObjectNode();
-            usage.put("input_tokens", state.inputTokens);
-            usage.put("output_tokens", state.outputTokens);
-            usage.put("cache_read_input_tokens", state.cacheReadInputTokens);
-            usage.put("cache_creation_input_tokens", state.cacheCreationInputTokens);
-            deltaEvent.set("usage", usage);
+            var usage = state.usage.counters();
+            if (!usage.isEmpty()) deltaEvent.set("usage", objectMapper.valueToTree(usage));
 
             events.add(new AnthropicSseEvent("message_delta", objectMapper.writeValueAsString(deltaEvent)).toSseEvent());
 
@@ -543,18 +525,6 @@ public class OpenAIResponsesToAnthropicResponseMapper implements BridgeStreamMap
         block.put("name", textOrDefault(functionCallNode.get("name"), ""));
         block.put("input", parseArguments(functionCallNode.path("arguments").asText("{}")));
         return block;
-    }
-
-    private Map<String, Object> buildUsage(JsonNode usageNode) {
-        Map<String, Object> usage = new LinkedHashMap<>();
-        usage.put("input_tokens", usageNode.path("input_tokens").asInt(0));
-        usage.put("output_tokens", usageNode.path("output_tokens").asInt(0));
-        JsonNode inputDetails = usageNode.path("input_tokens_details");
-        if (inputDetails.hasNonNull("cached_tokens")) {
-            usage.put("cache_read_input_tokens", inputDetails.get("cached_tokens").asInt(0));
-        }
-        usage.put("cache_creation_input_tokens", inputDetails.path("cache_write_tokens").asInt(0));
-        return usage;
     }
 
     private String determineStopReason(JsonNode responseNode) {
@@ -682,10 +652,7 @@ public class OpenAIResponsesToAnthropicResponseMapper implements BridgeStreamMap
         private String messageId;
         private String model;
         private String stopReason;
-        private long inputTokens;
-        private long outputTokens;
-        private long cacheReadInputTokens;
-        private long cacheCreationInputTokens;
+        private final OpenAiAnthropicUsage usage = new OpenAiAnthropicUsage(false);
         private int nextBlockIndex;
         private final Map<String, TextBlockState> textBlockStates = new LinkedHashMap<>();
         private final Map<String, ToolState> toolStates = new LinkedHashMap<>();

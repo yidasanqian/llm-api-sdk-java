@@ -33,6 +33,16 @@ public final class BridgeStreamPipeline {
             ErrorEnvelopeFamily targetFamily,
             String requestId,
             BridgeStreamMapper mapper) {
+        return map(source, sourceFamily, targetFamily, requestId, mapper, true);
+    }
+
+    static Flux<SseEvent<String>> map(
+            Flux<SseEvent<String>> source,
+            ErrorEnvelopeFamily sourceFamily,
+            ErrorEnvelopeFamily targetFamily,
+            String requestId,
+            BridgeStreamMapper mapper,
+            boolean chatDoneAfterError) {
         return Flux.defer(() -> {
             BridgeStreamSession session = mapper.newSession();
             AtomicReference<LlmApiError> errorRef = new AtomicReference<>();
@@ -62,13 +72,13 @@ public final class BridgeStreamPipeline {
             });
             return mapped.concatWith(Flux.defer(() -> {
                 LlmApiError error = errorRef.get();
-                if (error != null) return Flux.fromIterable(errorEvents(error, targetFamily, requestId));
+                if (error != null) return Flux.fromIterable(errorEvents(error, targetFamily, requestId, chatDoneAfterError));
                 try {
                     return Flux.fromIterable(session.finishSuccess());
                 } catch (ProtocolConversionException incomplete) {
                     if (!outputEmitted.get()) return Flux.error(incomplete);
                     return Flux.fromIterable(errorEvents(LlmApiError.fallback(sourceFamily, null,
-                            "Upstream stream ended without a terminal event"), targetFamily, requestId));
+                            "Upstream stream ended without a terminal event"), targetFamily, requestId, chatDoneAfterError));
                 }
             }));
         });
@@ -183,13 +193,14 @@ public final class BridgeStreamPipeline {
     private static List<SseEvent<String>> errorEvents(
             LlmApiError error,
             ErrorEnvelopeFamily targetFamily,
-            String requestId) {
+            String requestId,
+            boolean chatDoneAfterError) {
         String body = LlmErrorCodecs.render(targetFamily, error, 0, requestId);
         return switch (targetFamily) {
-            case OPENAI -> List.of(
+            case OPENAI -> chatDoneAfterError ? List.of(
                     SseEvent.<String>builder().data(body).build(),
                     SseEvent.<String>builder().data("[DONE]").build()
-            );
+            ) : List.of(SseEvent.<String>builder().event("error").data(body).build());
             case ANTHROPIC -> List.of(new AnthropicSseEvent("error", body).toSseEvent());
             case GEMINI -> List.of(SseEvent.<String>builder().data(body).build());
         };

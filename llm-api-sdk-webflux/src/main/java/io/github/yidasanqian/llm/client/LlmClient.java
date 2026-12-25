@@ -241,7 +241,8 @@ public final class LlmClient implements AutoCloseable {
             terminal = accumulator.terminal();
         }
         synchronized void endOfStream() {
-            if (finished.get() || !Protocol.GEMINI_IMAGE.equals(context.protocol())) return;
+            if (finished.get() || !(Protocol.GEMINI.equals(context.protocol())
+                    || Protocol.GEMINI_IMAGE.equals(context.protocol()))) return;
             accumulator.endOfStream();
             confirmed = accumulator.confirmedUsage();
         }

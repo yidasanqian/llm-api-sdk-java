@@ -38,7 +38,8 @@ public class OpenAIResponsesToChatCompletionsResponseMapper implements BridgeStr
             chat.put("created", root.path("created_at").asLong(System.currentTimeMillis() / 1000L));
             chat.put("model", textOrDefault(root.get("model"), ""));
             chat.put("choices", buildNonStreamChoices(root));
-            chat.put("usage", buildChatUsage(root.path("usage")));
+            Map<String, Object> usage = buildChatUsage(root.path("usage"));
+            if (!usage.isEmpty()) chat.put("usage", usage);
             return objectMapper.writeValueAsString(chat);
         } catch (JacksonException e) {
             throw ProtocolConversionException.of(
@@ -152,9 +153,6 @@ public class OpenAIResponsesToChatCompletionsResponseMapper implements BridgeStr
     private Map<String, Object> buildChatUsage(JsonNode usageNode) {
         Map<String, Object> usage = new LinkedHashMap<>();
         if (usageNode.isMissingNode() || usageNode.isNull()) {
-            usage.put("prompt_tokens", 0);
-            usage.put("completion_tokens", 0);
-            usage.put("total_tokens", 0);
             return usage;
         }
         int inputTokens = usageNode.path("input_tokens").asInt(0);

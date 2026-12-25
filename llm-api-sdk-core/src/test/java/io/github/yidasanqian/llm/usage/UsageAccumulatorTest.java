@@ -152,6 +152,8 @@ class UsageAccumulatorTest {
         accept(state, "{\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":2}}");
         assertTrue(state.confirmedUsage().isEmpty());
         accept(state, "{\"candidates\":[{\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":6}}");
+        assertTrue(state.confirmedUsage().isEmpty());
+        state.endOfStream();
         assertEquals(6L, state.confirmedUsage().orElseThrow().token(OUTPUT_TOKENS));
         assertTrue(state.terminal());
     }
@@ -166,10 +168,32 @@ class UsageAccumulatorTest {
         UsageAccumulator state = new UsageAccumulator(new UsageContext(Protocol.GEMINI));
         accept(state, "{\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":2}}");
         accept(state, "{\"candidates\":[{\"finishReason\":\"STOP\"}]}");
+        state.endOfStream();
         assertTrue(state.terminal());
         assertTrue(state.latestUsage().isPresent());
         assertTrue(state.confirmedUsage().isEmpty());
     }
+    @Test void geminiConfirmsCacheUsageFromTailAfterFinishReason() {
+        UsageAccumulator state = new UsageAccumulator(new UsageContext(Protocol.GEMINI));
+        accept(state, "{\"candidates\":[{\"finishReason\":\"STOP\"}]}");
+        assertFalse(state.terminal());
+        accept(state, "{\"usageMetadata\":{\"promptTokenCount\":4096,\"cachedContentTokenCount\":3072,\"candidatesTokenCount\":2}}");
+        assertTrue(state.confirmedUsage().isEmpty());
+        state.endOfStream();
+        Usage usage = state.confirmedUsage().orElseThrow();
+        assertEquals(3072L, usage.token(CACHE_READ_TOKENS));
+        assertEquals(1024L, usage.token(INPUT_TOKENS));
+    }
+
+    @Test void geminiErrorAfterFinishDoesNotConfirmUsage() {
+        UsageAccumulator state = new UsageAccumulator(new UsageContext(Protocol.GEMINI));
+        accept(state, "{\"candidates\":[{\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":1}}");
+        accept(state, "{\"error\":{\"message\":\"upstream failed\"}}");
+        state.endOfStream();
+        assertTrue(state.confirmedUsage().isEmpty());
+        assertTrue(state.terminal());
+    }
+
     @Test void unknownProtocolDoesNotAssumeEveryDecodedChunkIsFinal() {
         Protocol custom = Protocol.of("example-stream");
         UsageParser parser = new UsageParser().withDecoder(custom, (root, context) -> java.util.Optional.of(Usage.tokens(1, 2)));

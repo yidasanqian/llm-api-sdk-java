@@ -46,7 +46,8 @@ public class AnthropicMessagesToOpenAIChatResponseMapper implements BridgeStream
             response.set("choices", choices);
 
             // usage
-            response.set("usage", buildNonStreamUsage(root.get("usage")));
+            ObjectNode usage = buildNonStreamUsage(root.get("usage"));
+            if (usage != null) response.set("usage", usage);
 
             return objectMapper.writeValueAsString(response);
         } catch (JacksonException e) {
@@ -115,7 +116,7 @@ public class AnthropicMessagesToOpenAIChatResponseMapper implements BridgeStream
 
     private ObjectNode buildNonStreamUsage(JsonNode usageNode) {
         if (usageNode == null || usageNode.isNull()) {
-            return buildOpenAiUsage(new UsageTokens(0, 0, 0, 0));
+            return null;
         }
 
         long inputTokens = usageNode.path("input_tokens").asLong(0);
@@ -360,6 +361,7 @@ public class AnthropicMessagesToOpenAIChatResponseMapper implements BridgeStream
         // Extract usage from message_delta
         JsonNode usageNode = root.get("usage");
         if (usageNode != null && !usageNode.isNull()) {
+            state.hasUsage = true;
             updateStreamUsage(state, usageNode);
         }
 
@@ -370,11 +372,13 @@ public class AnthropicMessagesToOpenAIChatResponseMapper implements BridgeStream
         ObjectNode chunk = buildChunkNode(state, chunkDelta, stopReason);
 
         // Add usage to final chunk
-        chunk.set("usage", buildOpenAiUsage(new UsageTokens(
-                state.inputTokens,
-                state.outputTokens,
-                state.cacheReadTokens,
-                state.cacheCreationTokens)));
+        if (state.hasUsage) {
+            chunk.set("usage", buildOpenAiUsage(new UsageTokens(
+                    state.inputTokens,
+                    state.outputTokens,
+                    state.cacheReadTokens,
+                    state.cacheCreationTokens)));
+        }
 
         events.add(SseEvent.<String>builder()
                 .data(objectMapper.writeValueAsString(chunk))
@@ -462,6 +466,7 @@ public class AnthropicMessagesToOpenAIChatResponseMapper implements BridgeStream
 
     private static final class StreamState {
         boolean completed;
+        boolean hasUsage;
         String messageId;
         String model;
         long created = Instant.now().getEpochSecond();

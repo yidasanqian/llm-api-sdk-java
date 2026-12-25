@@ -19,6 +19,8 @@ public final class UsageAccumulator {
     private boolean terminal;
     private boolean imagePreviewSeen;
     private boolean geminiImageFinished;
+    private boolean geminiFinished;
+    private Usage geminiFinalUsage;
     public UsageAccumulator(UsageContext context) { this(context, new UsageParser()); }
     public UsageAccumulator(UsageContext context, UsageParser parser) {
         this.context = Objects.requireNonNull(context, "context");
@@ -82,12 +84,19 @@ public final class UsageAccumulator {
         } else if (Protocol.GEMINI_IMAGE.equals(protocol)) {
             acceptGeminiImage(root, type);
         } else if (Protocol.GEMINI.equals(protocol)) {
+            if ("error".equals(type) || root.hasNonNull("error")) {
+                terminal = true;
+                geminiFinalUsage = null;
+                return;
+            }
             Optional<Usage> current = parser.parse(root, context);
             current.ifPresent(value -> latest = value);
             String reason = root.path("candidates").path(0).path("finishReason").asString("");
             if (!reason.isBlank() && !"FINISH_REASON_UNSPECIFIED".equals(reason)) {
-                terminal = true;
-                confirmed = current.orElse(null);
+                geminiFinished = true;
+                geminiFinalUsage = current.orElse(null);
+            } else if (geminiFinished && root.has("usageMetadata")) {
+                geminiFinalUsage = current.orElse(null);
             }
         } else {
             parser.parse(root, context).ifPresent(value -> {
@@ -116,9 +125,12 @@ public final class UsageAccumulator {
         if (geminiImageFinished && root.has("usageMetadata")) latest = parser.parse(root, context).orElse(null);
     }
 
-    /** Confirms the final Gemini image usage after the SSE transport ends normally. */
+    /** Confirms final Gemini usage after the SSE transport ends normally. */
     public synchronized void endOfStream() {
-        if (Protocol.GEMINI_IMAGE.equals(context.protocol()) && decoder == null && !terminal) {
+        if (Protocol.GEMINI.equals(context.protocol()) && decoder == null && !terminal && geminiFinished) {
+            confirmed = geminiFinalUsage;
+            terminal = true;
+        } else if (Protocol.GEMINI_IMAGE.equals(context.protocol()) && decoder == null && !terminal) {
             confirmed = latest;
             terminal = true;
         }

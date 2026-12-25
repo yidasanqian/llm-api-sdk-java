@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OpenAIResponsesToAnthropicResponseMapperTest {
@@ -60,7 +61,7 @@ class OpenAIResponsesToAnthropicResponseMapperTest {
         assertEquals("tool_use", result.get("stop_reason"));
         assertEquals("我来查一下", ((Map<?, ?>) ((List<?>) result.get("content")).get(0)).get("text"));
         assertEquals("tool_use", ((Map<?, ?>) ((List<?>) result.get("content")).get(1)).get("type"));
-        assertEquals(11, ((Map<?, ?>) result.get("usage")).get("input_tokens"));
+        assertEquals(7, ((Map<?, ?>) result.get("usage")).get("input_tokens"));
         assertEquals(4, ((Map<?, ?>) result.get("usage")).get("cache_creation_input_tokens"));
     }
 
@@ -107,8 +108,8 @@ class OpenAIResponsesToAnthropicResponseMapperTest {
         assertEquals("message_delta", events.get(8).event());
         assertEquals("message_stop", events.get(9).event());
         assertTrue(events.get(8).data().contains("\"stop_reason\":\"tool_use\""));
-        assertTrue(events.get(8).data().contains("\"input_tokens\":12"));
-        assertTrue(events.get(8).data().contains("\"cache_read_input_tokens\":0"));
+        assertTrue(events.get(8).data().contains("\"input_tokens\":6"));
+        assertFalse(events.get(8).data().contains("\"cache_read_input_tokens\""));
         assertTrue(events.get(8).data().contains("\"cache_creation_input_tokens\":6"));
     }
 
@@ -142,7 +143,7 @@ class OpenAIResponsesToAnthropicResponseMapperTest {
         assertEquals("refusal", result.get("stop_reason"));
         assertEquals("对不起，这个请求无法完成。", ((Map<?, ?>) ((List<?>) result.get("content")).get(0)).get("text"));
         assertEquals(5, ((Map<?, ?>) result.get("usage")).get("input_tokens"));
-        assertEquals(0, ((Map<?, ?>) result.get("usage")).get("cache_creation_input_tokens"));
+        assertFalse(((Map<?, ?>) result.get("usage")).containsKey("cache_creation_input_tokens"));
     }
 
     @Test
@@ -241,7 +242,7 @@ class OpenAIResponsesToAnthropicResponseMapperTest {
         assertTrue(events.get(2).data().contains("这是补偿文本"));
         assertTrue(events.get(4).data().contains("\"stop_reason\":\"max_tokens\""));
         assertTrue(events.get(4).data().contains("\"output_tokens\":3"));
-        assertTrue(events.get(4).data().contains("\"cache_creation_input_tokens\":0"));
+        assertFalse(events.get(4).data().contains("\"cache_creation_input_tokens\""));
     }
 
     private SseEvent<String> sse(String data) {

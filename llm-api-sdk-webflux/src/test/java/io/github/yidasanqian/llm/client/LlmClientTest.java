@@ -31,6 +31,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static io.github.yidasanqian.llm.usage.UsageDimensions.CACHE_READ_TOKENS;
 import static io.github.yidasanqian.llm.usage.UsageDimensions.OUTPUT_TOKENS;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -100,6 +101,27 @@ class LlmClientTest {
             assertThat(completion.get().usage()).isPresent();
             assertThat(completion.get().outcome()).isEqualTo(CallOutcome.COMPLETED);
         } finally { server.disposeNow(); }
+    }
+
+    @Test
+    void forwardsGeminiUsageAfterFinishAndConfirmsItOnCompletion() {
+        AtomicReference<CallCompletion> completion = new AtomicReference<>();
+        DisposableServer server = HttpServer.create().host("127.0.0.1").port(0).handle((req, res) ->
+                res.header("Content-Type", "text/event-stream").sendString(Flux.just(
+                        "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
+                        "data: {\"usageMetadata\":{\"promptTokenCount\":4096,\"cachedContentTokenCount\":3072,\"candidatesTokenCount\":1}}\n\n")))
+                .bindNow();
+        try (LlmClient client = LlmClient.builder().build()) {
+            LlmEndpoint endpoint = LlmEndpoint.builder(Protocol.GEMINI,
+                    uri(server, "/models/test:streamGenerateContent?alt=sse")).build();
+            var options = CallOptions.builder().completionListener(completion::set).build();
+            var events = client.stream(new LlmRequest(endpoint, Map.of(), options)).collectList().block(WAIT);
+            assertThat(events).hasSize(3);
+            assertThat(((LlmStreamEvent.Data) events.get(2)).event().data()).contains("cachedContentTokenCount");
+            assertThat(completion.get().usage().orElseThrow().token(CACHE_READ_TOKENS)).isEqualTo(3072L);
+        } finally {
+            server.disposeNow();
+        }
     }
 
     @Test

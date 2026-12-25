@@ -87,7 +87,7 @@ class OpenAIChatCompletionsToAnthropicResponseMapperTest {
         assertEquals("message_delta", events.get(8).event());
         assertEquals("message_stop", events.get(9).event());
         assertTrue(events.get(8).data().contains("\"stop_reason\":\"tool_use\""));
-        assertTrue(events.get(8).data().contains("\"input_tokens\":12"));
+        assertTrue(events.get(8).data().contains("\"input_tokens\":2"));
         assertTrue(events.get(8).data().contains("\"cache_read_input_tokens\":4"));
         assertTrue(events.get(8).data().contains("\"cache_creation_input_tokens\":6"));
     }
