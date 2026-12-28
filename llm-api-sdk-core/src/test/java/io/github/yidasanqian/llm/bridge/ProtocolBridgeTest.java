@@ -21,6 +21,62 @@ import static org.junit.jupiter.api.Assertions.*;
 import static io.github.yidasanqian.llm.usage.UsageDimensions.CACHE_READ_TOKENS;
 
 class ProtocolBridgeTest {
+    @ParameterizedTest
+    @MethodSource("orderedOpenAiRequests")
+    void preservesGeminiConversationPrefixAndSystemInstruction(Protocol upstream, boolean stream) {
+        var bridge = new ProtocolBridge(Protocol.GEMINI, upstream);
+        var contents = new java.util.ArrayList<>(List.of(
+                Map.of("role", "user", "parts", List.of(Map.of("text", "U1"))),
+                Map.of("role", "model", "parts", List.of(Map.of("text", "A1")))));
+        Map<String, Object> request = Map.of(
+                "systemInstruction", Map.of("parts", List.of(Map.of("text", "Stable instruction"))),
+                "contents", contents);
+        String field = upstream.equals(Protocol.OPENAI_CHAT) ? "messages" : "input";
+        var mapped = bridge.mapRequest(request, stream);
+        var original = (List<?>) mapped.get(field);
+        assertEquals(upstream.equals(Protocol.OPENAI_CHAT)
+                        ? List.of("system", "user", "assistant") : List.of("user", "assistant"),
+                original.stream().map(item -> ((Map<?, ?>) item).get("role")).toList());
+        contents.add(Map.of("role", "user", "parts", List.of(Map.of("text", "U2"))));
+        var extended = bridge.mapRequest(request, stream);
+        assertEquals(original, ((List<?>) extended.get(field)).subList(0, original.size()));
+        if (upstream.equals(Protocol.OPENAI_RESPONSES)) {
+            assertEquals("Stable instruction", mapped.get("instructions"));
+            assertEquals(mapped.get("instructions"), extended.get("instructions"));
+        }
+        assertEquals("model", contents.get(1).get("role"));
+    }
+
+    static Stream<Arguments> orderedOpenAiRequests() {
+        return Stream.of(Protocol.OPENAI_CHAT, Protocol.OPENAI_RESPONSES)
+                .flatMap(upstream -> Stream.of(false, true).map(stream -> Arguments.of(upstream, stream)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("orderedOpenAiRequests")
+    void preservesInterleavedSystemMessagesAndAppendOnlyHistory(Protocol upstream, boolean stream) {
+        var bridge = new ProtocolBridge(Protocol.ANTHROPIC_MESSAGES, upstream);
+        var history = new java.util.ArrayList<>(List.of(
+                Map.of("role", "user", "content", "U1"),
+                Map.of("role", "system", "content", List.of(Map.of("type", "text", "text", "S1"))),
+                Map.of("role", "assistant", "content", "A1")));
+        Map<String, Object> request = Map.of("system", "Top-level instructions", "messages", history);
+        String field = upstream.equals(Protocol.OPENAI_CHAT) ? "messages" : "input";
+        var original = (List<?>) bridge.mapRequest(request, stream).get(field);
+        var expectedRoles = upstream.equals(Protocol.OPENAI_CHAT)
+                ? List.of("system", "user", "system", "assistant")
+                : List.of("user", "system", "assistant");
+        assertEquals(expectedRoles, original.stream().map(item -> ((Map<?, ?>) item).get("role")).toList());
+        history.add(Map.of("role", "user", "content", "U2"));
+        history.add(Map.of("role", "system", "content", "S2"));
+        var extended = (List<?>) bridge.mapRequest(request, stream).get(field);
+        assertEquals(original, extended.subList(0, original.size()));
+        if (upstream.equals(Protocol.OPENAI_RESPONSES)) {
+            assertEquals("Top-level instructions", bridge.mapRequest(request, stream).get("instructions"));
+        }
+        assertEquals("user", history.get(0).get("role"));
+    }
+
     static Stream<Arguments> supportedBridges() {
         var protocols = List.of(Protocol.OPENAI_CHAT, Protocol.OPENAI_RESPONSES,
                 Protocol.ANTHROPIC_MESSAGES, Protocol.GEMINI);

@@ -96,6 +96,35 @@ class AnthropicMessagesToOpenAIResponsesRequestMapperTest {
     }
 
     @Test
+    void shouldPreserveSystemMessageOrderWithinResponsesInput() {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("messages", List.of(
+                Map.of("role", "user", "content", "U1"),
+                Map.of("role", "system", "content", "S1"),
+                Map.of("role", "assistant", "content", "A1")
+        ));
+
+        Map<String, Object> result = mapper.map(request, false);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> input = (List<Map<String, Object>>) result.get("input");
+        assertEquals(List.of("user", "system", "assistant"),
+                input.stream().map(item -> item.get("role")).toList());
+        assertFalse(result.containsKey("instructions"));
+    }
+
+    @Test
+    void shouldKeepSystemAfterEmptyUserContentInInput() {
+        Map<String, Object> result = mapper.map(Map.of("messages", List.of(
+                Map.of("role", "user", "content", ""),
+                Map.of("role", "system", "content", "Later instruction")
+        )), false);
+
+        assertFalse(result.containsKey("instructions"));
+        assertEquals(List.of(Map.of("role", "system", "content", "Later instruction")), result.get("input"));
+    }
+
+    @Test
     void shouldDropOutputConfigAndContextManagementInResponsesMapper() {
         Map<String, Object> schema = Map.of("type", "object");
         Map<String, Object> request = new LinkedHashMap<>();

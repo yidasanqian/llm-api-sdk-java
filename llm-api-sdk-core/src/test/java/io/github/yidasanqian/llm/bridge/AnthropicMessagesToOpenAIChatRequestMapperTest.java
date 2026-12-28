@@ -174,7 +174,7 @@ class AnthropicMessagesToOpenAIChatRequestMapperTest {
     }
 
     @Test
-    void shouldHoistSystemMessagesBeforeConversationMessages() {
+    void shouldPreserveSystemMessageOrderWithinConversation() {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("messages", List.of(
                 Map.of("role", "user", "content", "hi"),
@@ -186,8 +186,8 @@ class AnthropicMessagesToOpenAIChatRequestMapperTest {
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> messages = (List<Map<String, Object>>) result.get("messages");
-        assertEquals("system", messages.get(0).get("role"));
-        assertEquals("user", messages.get(1).get("role"));
+        assertEquals("user", messages.get(0).get("role"));
+        assertEquals("system", messages.get(1).get("role"));
         assertEquals("assistant", messages.get(2).get("role"));
     }
 

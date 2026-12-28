@@ -54,6 +54,7 @@ public class AnthropicMessagesToOpenAIResponsesRequestMapper {
 
         List<Map<String, Object>> inputItems = new ArrayList<>();
         List<String> instructions = new ArrayList<>();
+        boolean conversationStarted = false;
         for (Object messageObject : rawMessages) {
             if (!(messageObject instanceof Map<?, ?> rawMessage)) {
                 throw ProtocolConversionException.badRequest("OpenAI normalized message must be an object.");
@@ -61,8 +62,19 @@ public class AnthropicMessagesToOpenAIResponsesRequestMapper {
             @SuppressWarnings("unchecked")
             Map<String, Object> message = (Map<String, Object>) rawMessage;
             String role = valueAsString(message.get(ROLE));
+            conversationStarted |= !SYSTEM.equals(role);
             switch (role) {
-                case SYSTEM -> collectInstruction(message.get(CONTENT), instructions);
+                case SYSTEM -> {
+                    // Later system messages belong to the conversation and its cache prefix.
+                    if (!conversationStarted) {
+                        String content = stringifyTextContent(message.get(CONTENT));
+                        if (!content.isBlank()) {
+                            instructions.add(content);
+                        }
+                    } else {
+                        inputItems.addAll(mapConversationMessage(message));
+                    }
+                }
                 case USER, ASSISTANT -> inputItems.addAll(mapConversationMessage(message));
                 case TOOL -> inputItems.add(mapFunctionCallOutput(message));
                 default ->
@@ -70,13 +82,6 @@ public class AnthropicMessagesToOpenAIResponsesRequestMapper {
             }
         }
         return new MappingResult(String.join("\n\n", instructions), inputItems);
-    }
-
-    private void collectInstruction(Object contentObject, List<String> instructions) {
-        String content = stringifyTextContent(contentObject);
-        if (!content.isBlank()) {
-            instructions.add(content);
-        }
     }
 
     private List<Map<String, Object>> mapConversationMessage(Map<String, Object> message) {

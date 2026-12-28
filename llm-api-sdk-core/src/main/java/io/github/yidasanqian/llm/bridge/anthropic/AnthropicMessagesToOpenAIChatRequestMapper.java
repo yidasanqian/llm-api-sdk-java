@@ -49,14 +49,11 @@ public class AnthropicMessagesToOpenAIChatRequestMapper {
         validateTopLevelFields(anthropicRequest);
 
         Map<String, Object> openAIRequest = new LinkedHashMap<>();
-        List<Map<String, Object>> systemMessages = new ArrayList<>();
-        List<Map<String, Object>> conversationMessages = new ArrayList<>();
+        List<Map<String, Object>> messages = new ArrayList<>();
 
-        appendSystemMessages(anthropicRequest.get("system"), systemMessages);
-        appendConversationMessages(anthropicRequest.get("messages"), systemMessages, conversationMessages);
+        appendSystemMessages(anthropicRequest.get("system"), messages);
+        appendConversationMessages(anthropicRequest.get("messages"), messages);
 
-        List<Map<String, Object>> messages = new ArrayList<>(systemMessages);
-        messages.addAll(conversationMessages);
         openAIRequest.put("messages", messages);
         openAIRequest.put(STREAM, stream);
         copyRemainingFields(anthropicRequest, openAIRequest);
@@ -123,7 +120,6 @@ public class AnthropicMessagesToOpenAIChatRequestMapper {
 
     private void appendConversationMessages(
             Object messagesObject,
-            List<Map<String, Object>> systemMessages,
             List<Map<String, Object>> openAIMessages) {
         List<?> anthropicMessages = (List<?>) messagesObject;
         for (Object messageObject : anthropicMessages) {
@@ -134,7 +130,7 @@ public class AnthropicMessagesToOpenAIChatRequestMapper {
             Map<String, Object> message = (Map<String, Object>) rawMessage;
             String role = valueAsString(message.get(ROLE));
             switch (role) {
-                case SYSTEM -> appendSystemMessages(message.get(CONTENT), systemMessages);
+                case SYSTEM -> appendSystemMessages(message.get(CONTENT), openAIMessages);
                 case USER -> appendUserMessage(message, openAIMessages);
                 case ASSISTANT -> appendAssistantMessage(message, openAIMessages);
                 default -> throw unsupported("message role", role);
