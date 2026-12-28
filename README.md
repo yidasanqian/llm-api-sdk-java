@@ -4,7 +4,7 @@
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-007396?logo=openjdk&logoColor=white)](pom.xml)
 [![Jackson 3.3](https://img.shields.io/badge/Jackson-3.3-2E7D32)](pom.xml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
-[![Version: 0.3.0](https://img.shields.io/badge/version-0.3.0-orange)](CHANGELOG.md)
+[![Version: 0.3.1](https://img.shields.io/badge/version-0.3.1-orange)](CHANGELOG.md)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.yidasanqian/llm-api-sdk-core?label=Maven%20Central&logo=apachemaven&logoColor=white)](https://central.sonatype.com/artifact/io.github.yidasanqian/llm-api-sdk-core)
 
 **English** | [简体中文](README.zh-CN.md)
@@ -29,12 +29,12 @@ GitHub Actions builds, signs and publishes artifacts to Maven Central, then crea
 <dependency>
   <groupId>io.github.yidasanqian</groupId>
   <artifactId>llm-api-sdk-webflux</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 <dependency>
   <groupId>io.github.yidasanqian</groupId>
   <artifactId>llm-api-sdk-pricing</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 

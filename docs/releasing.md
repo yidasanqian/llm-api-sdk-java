@@ -22,7 +22,7 @@ All release builds run in GitHub Actions. Do not stage or deploy Maven Central a
 
 1. Set the root, module and example versions to the release version, then commit and push `main`.
 2. Wait for the Java 17/21/25 CI matrix and the standalone consumer job to pass.
-3. Create and push the matching tag: `git tag -a v0.3.0 -m "v0.3.0"` then `git push origin v0.3.0`.
+3. Create and push the matching tag: `git tag -a v0.3.1 -m "v0.3.1"` then `git push origin v0.3.1`.
 4. The workflow checks `v$version`, builds, signs, publishes to Central and waits up to 60 minutes for publication to complete. The job has a 90-minute overall timeout.
 5. After Central publication succeeds, the workflow creates a GitHub Release for the same tag.
 6. Verify the released artifacts from a clean Maven repository and the standalone example.

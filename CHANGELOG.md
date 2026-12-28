@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 — 2026-12-28
+
+- Complete all 12 conversion directions among OpenAI Chat, Responses, Anthropic Messages and Gemini.
+- Preserve upstream cache counters and streaming termination semantics across protocol conversion.
+- Preserve interleaved Anthropic system-message order in OpenAI Chat and Responses requests to keep multi-turn cache prefixes stable.
+- Add regression coverage for Anthropic and Gemini conversation prefixes with streaming and non-streaming OpenAI requests.
+
 ## 0.3.0 — 2026-12-24
 
 - Add peak and off-peak pricing by request time and 4K output-token rates for Seedance video tasks.

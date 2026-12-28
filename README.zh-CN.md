@@ -4,7 +4,7 @@
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-007396?logo=openjdk&logoColor=white)](pom.xml)
 [![Jackson 3.3](https://img.shields.io/badge/Jackson-3.3-2E7D32)](pom.xml)
 [![许可证：Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
-[![版本：0.3.0](https://img.shields.io/badge/version-0.3.0-orange)](CHANGELOG.md)
+[![版本：0.3.1](https://img.shields.io/badge/version-0.3.1-orange)](CHANGELOG.md)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.yidasanqian/llm-api-sdk-core?label=Maven%20Central&logo=apachemaven&logoColor=white)](https://central.sonatype.com/artifact/io.github.yidasanqian/llm-api-sdk-core)
 
 [English](README.md) | **简体中文**
@@ -29,12 +29,12 @@ GitHub Actions 自动构建、签名并发布制品到 Maven Central，随后创
 <dependency>
   <groupId>io.github.yidasanqian</groupId>
   <artifactId>llm-api-sdk-webflux</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 <dependency>
   <groupId>io.github.yidasanqian</groupId>
   <artifactId>llm-api-sdk-pricing</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
